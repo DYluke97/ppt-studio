@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "port": 4830,
+  "host": "127.0.0.1",
+  "apiToken": "",
+  "projectsDir": "./projects",
+  "templatesDir": "./templates",
+  "stockAssetsDir": "",
+  "fontsDir": "",
+  "cloudArchiveDir": "",
+  "runner": {
+    "mode": "manual",
+    "cliAgent": {
+      "command": "claude",
+      "args": ["-p", "{{PROMPT}}"]
+    },
+    "directApi": {
+      "baseUrl": "https://api.openai.com/v1",
+      "apiKeyEnv": "OPENAI_API_KEY",
+      "model": "gpt-4.1-mini"
+    },
+    "orca": {
+      "command": "orca",
+      "agent": "antigravity"
+    }
+  },
+  "renderer": {
+    "sofficePath": "",
+    "lokitCliPath": "",
+    "dpi": 144
+  }
+}

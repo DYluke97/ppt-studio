@@ -1,0 +1,621 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Runner-agnostic S1->S7 PPT project lifecycle manager for PPT Studio OSS."""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import uuid
+import zipfile
+from pathlib import Path
+from typing import Any
+
+from engine.config import (
+    REPO_ROOT,
+    resolve_cloud_archive_dir,
+    resolve_projects_dir,
+    resolve_runtime_paths,
+)
+
+DIR_RAW = "00_客户原稿"
+DIR_ASSETS = "01_图片素材"
+DIR_SAMPLE = "02_样稿"
+DIR_FULL = "03_成稿"
+DIR_REVISIONS = "04_修改记录"
+
+STAGE_LABELS: dict[str, str] = {
+    "S1_INTAKE_OUTLINE": "规划页面骨架",
+    "S1B_WAIT_SKELETON_APPROVAL": "待确认页面骨架",
+    "S2_P1P2_SAMPLE": "制作样稿中",
+    "S3_WAIT_P1P2_APPROVAL": "待确认样稿",
+    "S4_FULL_DECK": "制作全本成稿中",
+    "S5_WAIT_CLIENT_FEEDBACK": "待审核与反馈",
+    "S6_CLIENT_REVISION": "按意见修改中",
+    "S7_DELIVERED": "已交付归档",
+}
+
+ACTIVE_STAGES = {
+    "S1_INTAKE_OUTLINE",
+    "S1B_WAIT_SKELETON_APPROVAL",
+    "S2_P1P2_SAMPLE",
+    "S3_WAIT_P1P2_APPROVAL",
+    "S4_FULL_DECK",
+    "S5_WAIT_CLIENT_FEEDBACK",
+    "S6_CLIENT_REVISION",
+}
+
+DEFAULT_ORDER_RULES: dict[str, bool] = {
+    "no_speaker_notes": True,
+    "pure_chinese": True,
+    "flat_copy": True,
+    "no_duplication": True,
+    "no_red_squiggles": True,
+    "allow_video": False,
+}
+
+
+def now_str() -> str:
+    return dt.datetime.now().strftime("%Y-%m-%d %H:%M")
+
+
+def sanitize_part(raw: str) -> str:
+    clean = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "-", raw.strip())
+    clean = re.sub(r"\s+", "-", clean)
+    clean = re.sub(r"-{2,}", "-", clean).strip(" .-_")
+    return clean
+
+
+def build_project_slug(client: str, topic: str, custom_slug: str = "") -> str:
+    today = dt.datetime.now().strftime("%Y-%m-%d")
+    projects_dir = resolve_projects_dir()
+    projects_dir.mkdir(parents=True, exist_ok=True)
+
+    if custom_slug.strip():
+        stem = sanitize_part(custom_slug)
+        if not stem:
+            stem = f"ppt-deck-{dt.datetime.now().strftime('%H%M')}"
+        base = stem[:72] if re.match(r"^(\d{4}-\d{2}-\d{2}_|\d{8}-)", stem) else f"{today}_{stem[:60]}"
+    else:
+        c = sanitize_part(client)
+        t = sanitize_part(topic)
+        if c and t:
+            combined = t if (t == c or t.startswith(f"{c}-") or t.startswith(f"{c}_")) else f"{c}-{t}"
+        else:
+            combined = c or t or f"ppt-deck-{dt.datetime.now().strftime('%H%M')}"
+        base = f"{today}_{combined[:52].rstrip(' .-_')}"
+
+    candidate = base
+    idx = 2
+    while (projects_dir / candidate).exists():
+        candidate = f"{base}-{idx}"
+        idx += 1
+    return candidate
+
+
+def resolve_subdir(order_dir: Path, primary: str, *fallbacks: str, create: bool = False) -> Path:
+    for name in (primary, *fallbacks):
+        p = order_dir / name
+        if p.exists():
+            return p
+    target = order_dir / primary
+    if create:
+        target.mkdir(parents=True, exist_ok=True)
+    return target
+
+
+def load_template_md(name: str, replacements: dict[str, str]) -> str:
+    tpl_path = REPO_ROOT / "workflows" / "templates" / name
+    if not tpl_path.exists():
+        return ""
+    text = tpl_path.read_text(encoding="utf-8")
+    for k, v in replacements.items():
+        text = text.replace(f"{{{{{k}}}}}", v)
+    return text
+
+
+def discover_projects() -> list[tuple[Path, dict[str, Any]]]:
+    projects_dir = resolve_projects_dir()
+    if not projects_dir.exists():
+        return []
+    found: list[tuple[Path, dict[str, Any]]] = []
+    for meta_file in sorted(projects_dir.glob("*/order.json")):
+        try:
+            data = json.loads(meta_file.read_text(encoding="utf-8"))
+            data.setdefault("slug", meta_file.parent.name)
+            found.append((meta_file.parent, data))
+        except Exception:
+            continue
+    found.sort(key=lambda pair: str(pair[1].get("updated_at") or ""), reverse=True)
+    return found
+
+
+def find_project(slug: str) -> tuple[Path, dict[str, Any]]:
+    for proj_dir, data in discover_projects():
+        if data.get("slug") == slug or proj_dir.name == slug:
+            return proj_dir, data
+    raise FileNotFoundError(f"Project not found: {slug}")
+
+
+def pick_default_sample_pages(slides: list[dict[str, Any]], count: int = 3) -> list[int]:
+    if not slides:
+        return []
+    total = len(slides)
+    want = min(count, total)
+    picked = [int(slides[0].get("page") or 1)]
+    non_cover: list[int] = []
+    for idx, s in enumerate(slides):
+        if idx == 0:
+            continue
+        pt = str(s.get("pageType") or "").strip()
+        if idx == total - 1 and ("封底" in pt or "致谢" in pt or "closing" in pt.lower()):
+            continue
+        non_cover.append(int(s.get("page") or idx + 1))
+    if non_cover:
+        slots = want - len(picked)
+        if slots == 1:
+            picked.append(non_cover[len(non_cover) // 2])
+        elif slots >= 2:
+            step = max(1, len(non_cover) // (slots + 1))
+            for k in range(1, slots + 1):
+                cand = non_cover[min(len(non_cover) - 1, k * step)]
+                if cand not in picked:
+                    picked.append(cand)
+    for s in slides:
+        p = int(s.get("page") or 0)
+        if len(picked) >= want:
+            break
+        if p and p not in picked:
+            picked.append(p)
+    return sorted(picked[:want])
+
+
+def render_outline_from_skeleton(skel: dict[str, Any], data: dict[str, Any]) -> str:
+    slides = skel.get("slides") or []
+    picked = skel.get("selectedSamplePages") or pick_default_sample_pages(slides, 3)
+    lines = [
+        f"# Deck Outline · {data.get('topic') or skel.get('title') or data.get('slug')}",
+        "",
+        f"- **Project**: `{data.get('slug')}` | **Client**: `{data.get('client', '')}`",
+        f"- **Total Slides**: `{len(slides)}` | **Selected Sample Pages**: `{', '.join(f'P{p}' for p in picked)}`",
+        f"- **Updated**: `{now_str()}`",
+        "",
+    ]
+    if skel.get("storyline"):
+        lines.extend(["## Storyline", "", str(skel["storyline"]).strip(), ""])
+    lines.extend(["## Slide-by-Slide Skeleton", ""])
+    for idx, s in enumerate(slides, 1):
+        pnum = int(s.get("page") or idx)
+        mark = " [SAMPLE]" if pnum in picked else ""
+        lines.append(f"### Slide {pnum} · {s.get('pageType') or 'Content'}{mark}")
+        if s.get("section"):
+            lines.append(f"- **Section**: {s['section']}")
+        lines.append(f"- **Title**: {s.get('title') or ''}")
+        if s.get("summary"):
+            lines.append(f"- **Summary**: {s['summary']}")
+        for pt in s.get("points") or []:
+            lines.append(f"  - {pt}")
+        if s.get("visualIdea"):
+            lines.append(f"- **Visual & Layout**: {s['visualIdea']}")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def format_iron_rules(data: dict[str, Any]) -> str:
+    rules = {**DEFAULT_ORDER_RULES, **(data.get("rules") or {})}
+    return "\n".join([
+        f"  1. **Speaker Notes**: {'Keep slide.notes_slide completely empty.' if rules.get('no_speaker_notes', True) else 'Write concise presenter notes as requested.'}",
+        f"  2. **Language Consistency**: {'Pure target language (no redundant decorative bilingual tails).' if rules.get('pure_chinese', True) else 'Bilingual subtitles permitted.'}",
+        f"  3. **Direct Anti-AI Copy**: {'Concise executive phrasing; avoid buzzwords and repetitive summary+detail templates.' if rules.get('flat_copy', True) else 'Clear professional copy.'}",
+        f"  4. **Single-Expression Discipline**: {'Never repeat chart/table data verbatim in adjacent bullets; avoid monotonous rounded card walls.' if rules.get('no_duplication', True) else 'Avoid redundant repetition.'}",
+        f"  5. **Zero Red Spellcheck Squiggles**: {'Call engine.craft_kit.strip_spellcheck_squiggles(pptx) before saving; keep core charts and tables native editable.' if rules.get('no_red_squiggles', True) else 'Keep charts and tables native editable.'}",
+        f"  6. **Static-First Media**: {'Zero embedded .mp4/.mov video files unless explicitly allowed.' if not rules.get('allow_video', False) else 'Lightweight video permitted.'}",
+        "  7. **Aesthetic Mastercraft**: Prioritize rich supporting imagery, golden-ratio asymmetry, light/shadow contrast, spatial layering, and crisp texture.",
+    ])
+
+
+def write_handoff(proj_dir: Path, data: dict[str, Any]) -> Path:
+    slug = data["slug"]
+    stage = data.get("stage", "S1_INTAKE_OUTLINE")
+    proj_str = str(proj_dir.resolve())
+    cli_script = str((REPO_ROOT / "bin" / "ppt-studio.py").resolve())
+
+    raw_name = resolve_subdir(proj_dir, DIR_RAW, "00_raw").name
+    sample_name = resolve_subdir(proj_dir, DIR_SAMPLE, "03_sample_p1p2").name
+    assets_name = resolve_subdir(proj_dir, DIR_ASSETS, "assets").name
+    full_name = resolve_subdir(proj_dir, DIR_FULL, "04_full_deck").name
+    rev_name = resolve_subdir(proj_dir, DIR_REVISIONS, "05_revisions").name
+
+    notes = []
+    if data.get("brief"):
+        notes.append(f"- **Initial Brief**: {data['brief']}")
+    for n in data.get("client_notes") or []:
+        notes.append(f"- **[{n.get('at', '')}] ({n.get('stage', '')})**: {n.get('note', '')}")
+    client_notes_md = "\n".join(notes) if notes else f"- Review raw materials inside `{proj_str}/{raw_name}/`."
+
+    tpl = data.get("template_selection")
+    tpl_lock = ""
+    if isinstance(tpl, dict) and tpl:
+        tpl_lock = f"- **Selected Template**: `{tpl.get('name') or tpl.get('id')}`\n"
+        if tpl.get("pptxPath"):
+            tpl_lock += f"- **Template PPTX**: `{tpl['pptxPath']}`\n"
+
+    picked = data.get("selected_sample_pages") or [1, 2, 3]
+    if stage == "S1_INTAKE_OUTLINE":
+        next_action = (
+            f"1. Inspect `{proj_str}/{raw_name}/` and summarize facts in `{proj_str}/01_intake_brief.md`.\n"
+            f"2. Generate structured slide skeleton JSON into `{proj_str}/02_skeleton.json` (fields: `version`, `title`, `targetPageCount`, `storyline`, `selectedSamplePages`, `slides`) and sync `02_outline.md`.\n"
+            f"3. Do NOT build `.pptx` yet; run `python \"{cli_script}\" gate \"{slug}\"`."
+        )
+    elif stage == "S2_P1P2_SAMPLE":
+        next_action = (
+            f"1. Read `{proj_str}/02_skeleton.json` and build ONLY the selected sample slides ({picked}) into `{proj_str}/{sample_name}/` with locked `{sample_name}/theme_tokens.py`.\n"
+            f"2. Export 144 DPI PNGs + contact sheet, run `python \"{cli_script}\" gate \"{slug}\"`."
+        )
+    elif stage == "S4_FULL_DECK":
+        next_action = (
+            f"1. Reuse `{proj_str}/{sample_name}/theme_tokens.py` and build the complete deck matching `02_skeleton.json` into `{proj_str}/{full_name}/`.\n"
+            f"2. Export PDF + 144 DPI PNGs + overview contact sheet, verify visually, then run `python \"{cli_script}\" gate \"{slug}\"`."
+        )
+    elif stage == "S6_CLIENT_REVISION":
+        rev = int(data.get("revision_round", 1))
+        next_action = (
+            f"1. Read `{proj_str}/{rev_name}/第{rev}轮修改意见.md` and preserve any user-edited `.pptx` without blind overwrite.\n"
+            f"2. Save revised deliverables into `{proj_str}/{rev_name}/第{rev}轮修改成稿/` and run `python \"{cli_script}\" gate \"{slug}\"`."
+        )
+    else:
+        next_action = f"Current stage: {STAGE_LABELS.get(stage, stage)}."
+
+    read_list = "\n".join([
+        f"- `{proj_str}/HANDOFF.md`",
+        f"- `{proj_str}/{raw_name}/`",
+        f"- `{proj_str}/01_intake_brief.md`",
+        f"- `{proj_str}/02_skeleton.json`",
+        f"- `{proj_str}/02_outline.md`",
+    ])
+
+    content = load_template_md(
+        "HANDOFF.template.md",
+        {
+            "ORDER_SLUG": slug,
+            "ORDER_DIR": proj_str,
+            "FLOW_SCRIPT": cli_script,
+            "CLIENT_NAME": str(data.get("client") or ""),
+            "TOPIC": str(data.get("topic") or slug),
+            "STAGE": stage,
+            "STAGE_LABEL": STAGE_LABELS.get(stage, stage),
+            "REVISION_ROUND": str(data.get("revision_round", 0)),
+            "WORKTREE_PATH": str(data.get("worktree_path") or REPO_ROOT),
+            "UPDATED_AT": now_str(),
+            "CLIENT_NOTES": client_notes_md,
+            "STYLE_LOCK": str(data.get("style_lock") or "To be locked during sample stage"),
+            "TEMPLATE_LOCK": tpl_lock,
+            "IRON_RULES": format_iron_rules(data),
+            "NEXT_ACTION": next_action,
+            "READ_LIST": read_list,
+            "SAMPLE_DIR": sample_name,
+            "ASSETS_DIR": assets_name,
+            "REV_DIR": rev_name,
+        },
+    )
+    handoff_path = proj_dir / "HANDOFF.md"
+    handoff_path.write_text(content, encoding="utf-8")
+    return handoff_path
+
+
+def save_project(proj_dir: Path, data: dict[str, Any]) -> None:
+    data["updated_at"] = now_str()
+    (proj_dir / "order.json").write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_handoff(proj_dir, data)
+
+
+def create_project(
+    client: str,
+    topic: str,
+    slug: str = "",
+    brief: str = "",
+    style: str = "",
+    assets_dir: Path | None = None,
+    template_selection: dict[str, Any] | None = None,
+    rules: dict[str, bool] | None = None,
+    runner: str = "manual",
+) -> tuple[Path, dict[str, Any]]:
+    final_slug = build_project_slug(client, topic, slug)
+    proj_dir = (resolve_projects_dir() / final_slug).resolve()
+    proj_dir.mkdir(parents=True, exist_ok=True)
+    for sub in (DIR_RAW, DIR_ASSETS, DIR_SAMPLE, DIR_FULL, DIR_REVISIONS):
+        (proj_dir / sub).mkdir(parents=True, exist_ok=True)
+
+    merged_rules = {**DEFAULT_ORDER_RULES, **(rules or {})}
+    data: dict[str, Any] = {
+        "slug": final_slug,
+        "client": client,
+        "topic": topic,
+        "brief": brief,
+        "stage": "S1_INTAKE_OUTLINE",
+        "revision_round": 0,
+        "style_lock": style or (template_selection.get("name", "") if template_selection else ""),
+        "template_selection": template_selection,
+        "rules": merged_rules,
+        "skeleton_page_count": 0,
+        "selected_sample_pages": [],
+        "storage_mode": "projects_direct",
+        "order_dir": str(proj_dir),
+        "runner": runner,
+        "worktree_id": None,
+        "worktree_name": None,
+        "worktree_path": str(REPO_ROOT),
+        "display_name": f"{client}-{topic}"[:36],
+        "agent": runner,
+        "created_at": now_str(),
+        "updated_at": now_str(),
+        "client_notes": [],
+        "sessions": [],
+    }
+
+    repl = {"ORDER_SLUG": final_slug, "CLIENT_NAME": client, "TOPIC": topic, "UPDATED_AT": now_str()}
+    if not (proj_dir / "01_intake_brief.md").exists():
+        (proj_dir / "01_intake_brief.md").write_text(load_template_md("01_intake_brief.template.md", repl), encoding="utf-8")
+    if not (proj_dir / "02_outline.md").exists():
+        (proj_dir / "02_outline.md").write_text(load_template_md("02_outline.template.md", repl), encoding="utf-8")
+    if brief:
+        (proj_dir / DIR_RAW / "客户原始需求.md").write_text(
+            f"# Project Brief\n\n- Client: {client}\n- Topic: {topic}\n- Created: {now_str()}\n\n{brief}\n",
+            encoding="utf-8",
+        )
+    if assets_dir and assets_dir.exists():
+        dst_raw = proj_dir / DIR_RAW
+        if assets_dir.is_file():
+            shutil.copy2(assets_dir, dst_raw / assets_dir.name)
+        else:
+            for item in assets_dir.iterdir():
+                target = dst_raw / item.name
+                if item.is_dir():
+                    shutil.copytree(item, target, dirs_exist_ok=True)
+                else:
+                    shutil.copy2(item, target)
+
+    save_project(proj_dir, data)
+    return proj_dir, data
+
+
+def save_skeleton(slug: str, skel_input: dict[str, Any]) -> tuple[Path, dict[str, Any], dict[str, Any]]:
+    proj_dir, data = find_project(slug)
+    raw_slides = skel_input.get("slides") or []
+    slides: list[dict[str, Any]] = []
+    for idx, s in enumerate(raw_slides, 1):
+        if not isinstance(s, dict):
+            continue
+        title = str(s.get("title") or "").strip()
+        if not title:
+            continue
+        slides.append({
+            "page": idx,
+            "section": str(s.get("section") or "").strip(),
+            "pageType": str(s.get("pageType") or "核心观点页").strip(),
+            "title": title,
+            "summary": str(s.get("summary") or "").strip(),
+            "points": [str(x).strip() for x in (s.get("points") or []) if str(x).strip()],
+            "visualIdea": str(s.get("visualIdea") or "").strip(),
+            "tone": "dark" if s.get("tone") == "dark" else "light",
+            "notes": str(s.get("notes") or "").strip(),
+        })
+    if not slides:
+        raise ValueError("Skeleton must contain at least one slide with a non-empty title.")
+
+    raw_picked = [int(p) for p in (skel_input.get("selectedSamplePages") or []) if str(p).isdigit() and 1 <= int(p) <= len(slides)]
+    picked = sorted(set(raw_picked)) if raw_picked else pick_default_sample_pages(slides, 3)
+
+    saved: dict[str, Any] = {
+        "version": int(skel_input.get("version") or 1),
+        "title": str(skel_input.get("title") or data.get("topic") or slug).strip(),
+        "targetPageCount": len(slides),
+        "storyline": str(skel_input.get("storyline") or "").strip(),
+        "selectedSamplePages": picked,
+        "updatedAt": now_str(),
+        "slides": slides,
+    }
+    (proj_dir / "02_skeleton.json").write_text(json.dumps(saved, ensure_ascii=False, indent=2), encoding="utf-8")
+    (proj_dir / "02_outline.md").write_text(render_outline_from_skeleton(saved, data), encoding="utf-8")
+
+    data["skeleton_page_count"] = len(slides)
+    data["selected_sample_pages"] = picked
+    if data.get("stage") == "S1_INTAKE_OUTLINE":
+        data["stage"] = "S1B_WAIT_SKELETON_APPROVAL"
+    save_project(proj_dir, data)
+    return proj_dir, data, saved
+
+
+def _audit_deck(pptx_path: Path, allow_video: bool = False) -> tuple[bool, str]:
+    from engine.precheck import run_precheck
+
+    result = run_precheck(pptx_path, allow_video=allow_video)
+    fails = result.get("fails") or []
+    warns = result.get("warns") or []
+    lines = [f"[PRECHECK] {pptx_path.name}: fails={len(fails)}, warns={len(warns)}"]
+    for item in fails:
+        lines.append(f"[FAIL] {item}")
+    for item in warns[:8]:
+        lines.append(f"[WARN] {item}")
+    return len(fails) == 0, "\n".join(lines)
+
+
+def run_quality_gate(slug: str, allow_video: bool = False, style_lock: str = "") -> dict[str, Any]:
+    proj_dir, data = find_project(slug)
+    stage = data.get("stage", "S1_INTAKE_OUTLINE")
+    if style_lock:
+        data["style_lock"] = style_lock
+
+    if stage == "S1_INTAKE_OUTLINE":
+        skel_path = proj_dir / "02_skeleton.json"
+        if not skel_path.exists():
+            return {"ok": False, "stage": stage, "report": f"[FAIL] Missing {skel_path}"}
+        skel = json.loads(skel_path.read_text(encoding="utf-8"))
+        _, data, saved = save_skeleton(slug, skel)
+        return {
+            "ok": True,
+            "stage": data["stage"],
+            "report": f"[PASS] Skeleton verified ({len(saved['slides'])} slides, sample pages={saved['selectedSamplePages']}).",
+            "order": data,
+        }
+
+    if stage == "S2_P1P2_SAMPLE":
+        sample_dir = resolve_subdir(proj_dir, DIR_SAMPLE, "03_sample_p1p2")
+        pptxs = sorted(sample_dir.glob("*.pptx"))
+        if not pptxs:
+            return {"ok": False, "stage": stage, "report": f"[FAIL] No sample .pptx found in {sample_dir}"}
+        ok, report = _audit_deck(pptxs[-1], allow_video=allow_video)
+        if not ok:
+            return {"ok": False, "stage": stage, "report": report}
+        data["stage"] = "S3_WAIT_P1P2_APPROVAL"
+        save_project(proj_dir, data)
+        return {"ok": True, "stage": data["stage"], "report": report, "order": data}
+
+    if stage == "S4_FULL_DECK":
+        full_dir = resolve_subdir(proj_dir, DIR_FULL, "04_full_deck")
+        pptxs = sorted(full_dir.glob("*.pptx"))
+        if not pptxs:
+            return {"ok": False, "stage": stage, "report": f"[FAIL] No full deck .pptx found in {full_dir}"}
+        ok, report = _audit_deck(pptxs[-1], allow_video=allow_video)
+        if not ok:
+            return {"ok": False, "stage": stage, "report": report}
+        data["stage"] = "S5_WAIT_CLIENT_FEEDBACK"
+        save_project(proj_dir, data)
+        return {"ok": True, "stage": data["stage"], "report": report, "order": data}
+
+    if stage == "S6_CLIENT_REVISION":
+        rev = int(data.get("revision_round", 1))
+        rev_root = resolve_subdir(proj_dir, DIR_REVISIONS, "05_revisions")
+        rev_dir = resolve_subdir(rev_root, f"第{rev}轮修改成稿", f"r{rev}_deliverable")
+        pptxs = sorted(rev_dir.glob("*.pptx")) if rev_dir.exists() else []
+        if not pptxs:
+            full_dir = resolve_subdir(proj_dir, DIR_FULL, "04_full_deck")
+            pptxs = sorted(full_dir.glob("*.pptx"))
+        if not pptxs:
+            return {"ok": False, "stage": stage, "report": f"[FAIL] No revised .pptx found for round {rev}"}
+        ok, report = _audit_deck(pptxs[-1], allow_video=allow_video)
+        if not ok:
+            return {"ok": False, "stage": stage, "report": report}
+        data["stage"] = "S5_WAIT_CLIENT_FEEDBACK"
+        save_project(proj_dir, data)
+        return {"ok": True, "stage": data["stage"], "report": report, "order": data}
+
+    return {"ok": True, "stage": stage, "report": f"[INFO] Stage {stage} requires no gate transition.", "order": data}
+
+
+def transition_handoff(
+    slug: str,
+    target_stage: str,
+    feedback: str = "",
+    sample_pages: list[int] | None = None,
+) -> dict[str, Any]:
+    proj_dir, data = find_project(slug)
+    rev_root = resolve_subdir(proj_dir, DIR_REVISIONS, "05_revisions", create=True)
+
+    if target_stage == "skeleton":
+        data["stage"] = "S1_INTAKE_OUTLINE"
+        if feedback:
+            data.setdefault("client_notes", []).append({"at": now_str(), "stage": "骨架调整", "note": feedback})
+    elif target_stage == "sample":
+        if sample_pages:
+            data["selected_sample_pages"] = sorted(set(sample_pages))
+            skel_p = proj_dir / "02_skeleton.json"
+            if skel_p.exists():
+                skel = json.loads(skel_p.read_text(encoding="utf-8"))
+                skel["selectedSamplePages"] = data["selected_sample_pages"]
+                skel["updatedAt"] = now_str()
+                skel_p.write_text(json.dumps(skel, ensure_ascii=False, indent=2), encoding="utf-8")
+                (proj_dir / "02_outline.md").write_text(render_outline_from_skeleton(skel, data), encoding="utf-8")
+        data["stage"] = "S2_P1P2_SAMPLE"
+        if feedback:
+            data.setdefault("client_notes", []).append({"at": now_str(), "stage": "选页打样", "note": feedback})
+    elif target_stage == "sample-redo":
+        data["stage"] = "S2_P1P2_SAMPLE"
+        if feedback:
+            data.setdefault("client_notes", []).append({"at": now_str(), "stage": "样稿重调", "note": feedback})
+    elif target_stage == "full":
+        data["stage"] = "S4_FULL_DECK"
+        if feedback:
+            data.setdefault("client_notes", []).append({"at": now_str(), "stage": "确认制作全本", "note": feedback})
+    elif target_stage == "revise":
+        rev = int(data.get("revision_round", 0)) + 1
+        data["revision_round"] = rev
+        data["stage"] = "S6_CLIENT_REVISION"
+        if feedback:
+            data.setdefault("client_notes", []).append({"at": now_str(), "stage": f"第{rev}轮修改", "note": feedback})
+        rev_md = rev_root / f"第{rev}轮修改意见.md"
+        rev_md.write_text(
+            f"# 第 {rev} 轮修改意见 · {slug}\n\n- 更新时间：{now_str()}\n\n## 客户意见\n\n{feedback or '（待补充）'}\n",
+            encoding="utf-8",
+        )
+        (rev_root / f"第{rev}轮修改成稿").mkdir(parents=True, exist_ok=True)
+    else:
+        raise ValueError(f"Unsupported handoff stage: {target_stage}")
+
+    save_project(proj_dir, data)
+    handoff_path = proj_dir / "HANDOFF.md"
+    return {
+        "ok": True,
+        "slug": slug,
+        "stage": data["stage"],
+        "orderDir": str(proj_dir),
+        "handoffPath": str(handoff_path),
+        "prompt": (
+            f"Read `{handoff_path}` and execute stage `{data['stage']}` for project `{slug}`. "
+            f"Read and write all files directly inside `{proj_dir}`."
+        ),
+        "order": data,
+    }
+
+
+def deliver_project(slug: str, keep_worktree: bool = False) -> dict[str, Any]:
+    proj_dir, data = find_project(slug)
+    orig_wid = data.get("worktree_id")
+    wt_path_str = str(data.get("worktree_path") or "")
+
+    data["stage"] = "S7_DELIVERED"
+    data["delivered_at"] = now_str()
+    data["archived_path"] = str(proj_dir.resolve())
+    save_project(proj_dir, data)
+
+    cloud_msg = "skipped (cloudArchiveDir not configured)"
+    cloud_root = resolve_cloud_archive_dir()
+    if cloud_root and cloud_root.parent.exists():
+        dst = cloud_root / slug
+        shutil.copytree(proj_dir, dst, dirs_exist_ok=True)
+        cloud_msg = f"backed up to {dst}"
+
+    wt_cleaned = False
+    if orig_wid and not keep_worktree:
+        orca_exe = resolve_runtime_paths().get("orca")
+        if orca_exe and orca_exe.exists():
+            subprocess.run(
+                [str(orca_exe), "worktree", "rm", "--worktree", f"id:{orig_wid}", "--force", "--delete-branch", "--json"],
+                cwd=str(REPO_ROOT),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            if wt_path_str and not Path(wt_path_str).exists():
+                wt_cleaned = True
+                data["cleaned_worktree_id"] = orig_wid
+                data["worktree_id"] = None
+                data["worktree_path"] = str(REPO_ROOT)
+                data["worktree_cleaned"] = True
+                save_project(proj_dir, data)
+
+    return {
+        "ok": True,
+        "slug": slug,
+        "stage": "S7_DELIVERED",
+        "archivedPath": str(proj_dir.resolve()),
+        "cloudBackup": cloud_msg,
+        "worktreeCleaned": wt_cleaned or not bool(orig_wid),
+        "order": data,
+    }

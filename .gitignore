@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+
+# Node / Build outputs
+studio/node_modules/
+studio/dist/
+studio/.cache/
+mcp/node_modules/
+mcp/dist/
+
+# Local secrets & overrides
+.env
+.env.local
+ppt-studio.config.json
+
+# User project data & ephemeral worktrees
+projects/*
+!projects/.gitkeep
+!projects/demo-*/
+wt-*/
+order-*/
+
+# OS / Editor / Office temp files
+.DS_Store
+Thumbs.db
+~$*.pptx
+*.tmp
