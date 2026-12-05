@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import {
-  CheckCircle2,
+  Check,
+  ChevronDown,
   Cpu,
   ExternalLink,
   Layers,
   RefreshCw,
-  Terminal,
 } from 'lucide-react';
 import {
   STUDIO_EFFORT_OPTIONS,
@@ -23,7 +23,132 @@ interface OrcaSessionDockProps {
   jobLogs: string[];
   onOrderUpdated: (next: OrderDetail) => void;
   onRefresh?: () => void;
+  onJumpStageTab?: (tabIdx: number) => void;
   onNotifyToast: (type: 'success' | 'error', msg: string) => void;
+}
+
+interface ProgressStepInfo {
+  tabIdx: number;
+  code: string;
+  title: string;
+  detail: string;
+  state: 'done' | 'current' | 'pending';
+}
+
+function computeProgressMetrics(order: OrderDetail | null): {
+  percent: number;
+  currentStepIdx: number;
+  headline: string;
+  caption: string;
+  steps: ProgressStepInfo[];
+} {
+  if (!order) {
+    return {
+      percent: 0,
+      currentStepIdx: 0,
+      headline: '准备新建项目',
+      caption: '在中间填好主题与参考风格后即可启动',
+      steps: [
+        { tabIdx: 0, code: '01', title: '需求与风格定调', detail: '填写主题、口径与参考模板', state: 'current' },
+        { tabIdx: 1, code: '02', title: '素材核验入库', detail: '上传客户原稿与图片素材', state: 'pending' },
+        { tabIdx: 2, code: '03', title: '页面骨架确认', detail: '确认逐页结论标题与样稿页', state: 'pending' },
+        { tabIdx: 3, code: '04', title: '样稿制作确认', detail: '核对 3 页 144 DPI 样稿质感', state: 'pending' },
+        { tabIdx: 4, code: '05', title: '审核反馈修订', detail: '按修改意见迭代与质检', state: 'pending' },
+        { tabIdx: 5, code: '06', title: '最终成稿交付', detail: '导出原生 PPTX、PDF 并归档', state: 'pending' },
+      ],
+    };
+  }
+
+  const stageProgressMap: Record<string, { stepIdx: number; pct: number }> = {
+    S1_INTAKE_OUTLINE: { stepIdx: 2, pct: 25 },
+    S1B_WAIT_SKELETON_APPROVAL: { stepIdx: 2, pct: 42 },
+    S2_P1P2_SAMPLE: { stepIdx: 3, pct: 55 },
+    S3_WAIT_P1P2_APPROVAL: { stepIdx: 3, pct: 68 },
+    S4_FULL_DECK: { stepIdx: 5, pct: 80 },
+    S5_WAIT_CLIENT_FEEDBACK: { stepIdx: 4, pct: 88 },
+    S6_CLIENT_REVISION: { stepIdx: 4, pct: 92 },
+    S7_DELIVERED: { stepIdx: 6, pct: 100 },
+  };
+
+  const mapped = stageProgressMap[order.stage] || { stepIdx: 0, pct: 15 };
+  const isDelivered = order.stage === 'S7_DELIVERED' || order.source === 'archive';
+  const assetCount = order.rawFiles.length + order.assetFiles.length;
+  const skelCount = order.skeleton?.slides.length || order.skeletonPageCount || 0;
+  const sampleCount = order.samplePreviewImages.length;
+  const fullCount = order.fullPreviewImages.length;
+  const finalPptxExists = order.fullFiles.some((f) => f.isPptx) || order.revisions.some((r) => r.files.some((f) => f.isPptx));
+
+  const rawSteps: Array<{ tabIdx: number; code: string; title: string; detail: string }> = [
+    {
+      tabIdx: 0,
+      code: '01',
+      title: '需求与风格定调',
+      detail: order.templateSelection?.name || order.styleLock || '已建单',
+    },
+    {
+      tabIdx: 1,
+      code: '02',
+      title: '素材核验入库',
+      detail: assetCount > 0 ? `原稿 ${order.rawFiles.length} 份 · 素材 ${order.assetFiles.length} 项` : '暂未上传附件',
+    },
+    {
+      tabIdx: 2,
+      code: '03',
+      title: '页面骨架确认',
+      detail: skelCount > 0 ? `已规划 ${skelCount} 页${order.selectedSamplePages.length ? ` · 选样 ${order.selectedSamplePages.length} 页` : ''}` : '待生成页面骨架',
+    },
+    {
+      tabIdx: 3,
+      code: '04',
+      title: '样稿制作确认',
+      detail: sampleCount > 0 ? `已出样稿预览 ${sampleCount} 页` : '待生成样稿预览',
+    },
+    {
+      tabIdx: 4,
+      code: '05',
+      title: '审核反馈修订',
+      detail: order.revisionRound > 0 ? `已完成 ${order.revisionRound} 轮修订` : '待审核或直通交付',
+    },
+    {
+      tabIdx: 5,
+      code: '06',
+      title: '最终成稿交付',
+      detail: isDelivered
+        ? `已交付归档${fullCount > 0 ? ` · ${fullCount} 页预览` : ''}`
+        : finalPptxExists
+          ? `已出成稿${fullCount > 0 ? ` · ${fullCount} 页预览` : ''}`
+          : '待全本合成输出',
+    },
+  ];
+
+  const steps: ProgressStepInfo[] = rawSteps.map((s) => {
+    let state: 'done' | 'current' | 'pending' = 'pending';
+    if (isDelivered) {
+      state = 'done';
+    } else if (s.tabIdx < mapped.stepIdx) {
+      state = 'done';
+    } else if (s.tabIdx === mapped.stepIdx) {
+      state = 'current';
+    }
+    return { ...s, state };
+  });
+
+  const headline = isDelivered ? '已交付归档' : order.stageLabel;
+  const caption = isDelivered
+    ? '成稿与预览已完整留档，可随时复用风格新建'
+    : order.stage === 'S1B_WAIT_SKELETON_APPROVAL' ||
+        order.stage === 'S3_WAIT_P1P2_APPROVAL' ||
+        order.stage === 'S5_WAIT_CLIENT_FEEDBACK'
+      ? '本阶段质检已通过，等待你在左侧工作区确认'
+      : '点击下方任意阶段节点可直达对应工作区';
+
+  return {
+    percent: isDelivered ? 100 : mapped.pct,
+    currentStepIdx: mapped.stepIdx,
+    headline,
+    caption,
+    steps,
+  };
 }
 
 export const OrcaSessionDock: React.FC<OrcaSessionDockProps> = ({
@@ -31,6 +156,7 @@ export const OrcaSessionDock: React.FC<OrcaSessionDockProps> = ({
   jobLogs,
   onOrderUpdated,
   onRefresh,
+  onJumpStageTab,
   onNotifyToast,
 }) => {
   const [modelDraft, setModelDraft] = useState('');
@@ -42,36 +168,25 @@ export const OrcaSessionDock: React.FC<OrcaSessionDockProps> = ({
     setEffortDraft(order?.preferredEffort || '');
   }, [order?.slug, order?.preferredModel, order?.preferredEffort]);
 
-  if (!order) {
-    return (
-      <aside className="orca-dock">
-        <div className="dock-section">
-          <div style={{ fontWeight: 600 }}>Agent 执行与交接面板</div>
-          <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4 }}>
-            在左侧选择一个项目，即可查看当前 Runner 状态、模型配置与 HANDOFF.md 交接指令。
-          </div>
-        </div>
-      </aside>
-    );
-  }
+  const isWorking = Boolean(
+    order &&
+      order.source === 'order' &&
+      ((order.orcaLive?.agentState || '').toLowerCase() === 'working' ||
+        (order.orcaLive?.worktreeStatus || '').toLowerCase() === 'working'),
+  );
 
-  const isWorking =
-    order.source === 'order' &&
-    ((order.orcaLive?.agentState || '').toLowerCase() === 'working' ||
-      (order.orcaLive?.worktreeStatus || '').toLowerCase() === 'working');
-  const isWaitingConfirm =
-    order.source === 'order' &&
-    !isWorking &&
-    (order.stage === 'S1B_WAIT_SKELETON_APPROVAL' ||
-      order.stage === 'S3_WAIT_P1P2_APPROVAL' ||
-      order.stage === 'S5_WAIT_CLIENT_FEEDBACK');
+  const isDelivered = Boolean(order && (order.stage === 'S7_DELIVERED' || order.source === 'archive'));
+  const progress = computeProgressMetrics(order);
 
-  const workingCount = order.orcaLive?.workingAgentCount ?? 0;
+  const radius = 23;
+  const circumference = 2 * Math.PI * radius;
+  const dashOffset = circumference * (1 - progress.percent / 100);
 
   const handleActivate = async () => {
+    if (!order) return;
     try {
       await activateOrcaWindowApi(order.slug);
-      onNotifyToast('success', '已发送焦点切换指令到执行引擎');
+      onNotifyToast('success', '已切到该项目的独立制作窗口');
     } catch (e) {
       onNotifyToast('error', (e as Error).message);
     }
@@ -88,7 +203,7 @@ export const OrcaSessionDock: React.FC<OrcaSessionDockProps> = ({
       onOrderUpdated(updated);
       onNotifyToast(
         'success',
-        modelDraft ? `已设置后续阶段偏好模型：${modelDraft}` : '已恢复阶段默认推荐模型',
+        modelDraft ? `已设置后续偏好模型：${modelDraft}` : '已恢复阶段默认模型',
       );
     } catch (err) {
       onNotifyToast('error', (err as Error).message);
@@ -115,7 +230,7 @@ export const OrcaSessionDock: React.FC<OrcaSessionDockProps> = ({
         STUDIO_MODEL_OPTIONS.find((m) => m.value === modelDraft)?.label ||
         modelDraft ||
         '自动路由模型';
-      onNotifyToast('success', `已切换至「${label}」并接力继续制作`);
+      onNotifyToast('success', `已切换至「${label}」并继续制作`);
     } catch (err) {
       onNotifyToast('error', (err as Error).message);
     } finally {
@@ -123,198 +238,191 @@ export const OrcaSessionDock: React.FC<OrcaSessionDockProps> = ({
     }
   };
 
-  const activeModel = order.lastSessionModel || order.preferredModel;
-  const activeEffort = order.lastSessionEffort || order.preferredEffort;
-  const activeModelLabel =
-    STUDIO_MODEL_OPTIONS.find((m) => m.value === activeModel)?.label ||
-    activeModel ||
-    '按阶段默认调度';
-  const activeEffortLabel =
-    STUDIO_EFFORT_OPTIONS.find((e) => e.value === activeEffort)?.label || activeEffort;
-  const activeModelShort = activeModelLabel.replace(/\s*[（(].*$/, '');
-  const activeEffortShort = activeEffortLabel
-    ? activeEffortLabel.replace(/\s*[（(].*$/, '')
-    : '';
-
-  const latestSession =
-    order.sessions && order.sessions.length > 0
-      ? order.sessions[order.sessions.length - 1]
-      : null;
+  const assetTotal = order ? order.rawFiles.length + order.assetFiles.length : 0;
+  const skelPages = order ? order.skeleton?.slides.length || order.skeletonPageCount || 0 : 0;
+  const samplePages = order ? order.samplePreviewImages.length : 0;
+  const fullPages = order ? order.fullPreviewImages.length : 0;
 
   return (
     <aside className="orca-dock">
-      {/* 1. 独立制作窗口实时状态 */}
-      <div className="dock-section">
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
-            <Terminal size={14} style={{ color: 'var(--accent-gold)' }} />
-            Runner 与交接状态
+      {/* 1. Header */}
+      <div className="dock-section" style={{ paddingBottom: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+            <span style={{ fontWeight: 700, fontSize: 13.5, letterSpacing: '-0.01em' }}>
+              当前制作进度
+            </span>
+            <span className={`badge ${isDelivered ? 'badge-done' : isWorking ? 'badge-working' : 'badge-stage'}`}>
+              {progress.percent}%
+            </span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            {order?.worktreeId ? (
+              <button
+                type="button"
+                className="btn-icon-ghost"
+                onClick={handleActivate}
+                title="切到独立制作窗口"
+                aria-label="切到独立制作窗口"
+              >
+                <ExternalLink size={13} />
+              </button>
+            ) : null}
             {onRefresh ? (
               <button
                 type="button"
-                className="btn btn-sm"
-                style={{ height: 24, padding: '0 6px' }}
-                title="立即刷新窗口状态"
+                className="btn-icon-ghost"
+                title="刷新当前进度"
+                aria-label="刷新当前进度"
                 onClick={onRefresh}
               >
-                <RefreshCw size={11} />
-              </button>
-            ) : null}
-            {order.worktreeId ? (
-              <button type="button" className="btn btn-sm btn-gold" onClick={handleActivate}>
-                <ExternalLink size={11} />
-                切到该窗口
+                <RefreshCw size={13} />
               </button>
             ) : null}
           </div>
         </div>
 
-        {/* 醒目运行主状态卡片 */}
-        <div
-          style={{
-            marginTop: 10,
-            padding: '10px 11px',
-            borderRadius: 4,
-            border: isWorking
-              ? '1px solid var(--border-warn)'
-              : isWaitingConfirm
-                ? '1px solid var(--border-success)'
-                : '1px solid var(--border-hairline)',
-            background: isWorking
-              ? 'var(--bg-warn)'
-              : isWaitingConfirm
-                ? 'var(--bg-success)'
-                : 'var(--bg-elevated)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-            {isWorking ? (
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontWeight: 600, fontSize: 12.5, color: 'var(--ink-warn)' }}>
-                <span className="pulse-dot" />
-                独立窗口正在制作中
-              </span>
-            ) : isWaitingConfirm ? (
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 12.5, color: 'var(--ink-success)' }}>
-                <CheckCircle2 size={13} />
-                本阶段已完成 · 待你确认
-              </span>
-            ) : order.source === 'archive' ? (
-              <span style={{ fontWeight: 600, fontSize: 12.5, color: 'var(--ink-success)' }}>
-                历史归档成品（只读）
-              </span>
-            ) : (
-              <span style={{ fontWeight: 600, fontSize: 12.5, color: 'var(--text-primary)' }}>
-                当前 Runner：{order.runnerMode || 'manual'}
-              </span>
-            )}
-            {order.orcaLive?.isActive ? (
-              <span className="badge badge-done">当前激活</span>
-            ) : null}
+        {/* 2. Visual Progress Ring Hero */}
+        <div className={`progress-hero ${isWorking ? 'working' : isDelivered ? 'done' : ''}`}>
+          <div className="progress-ring-wrap">
+            <svg className="progress-ring-svg" viewBox="0 0 56 56" aria-hidden="true">
+              <circle className="progress-ring-track" cx="28" cy="28" r={radius} />
+              <circle
+                className={`progress-ring-fill ${isDelivered ? 'done' : isWorking ? 'working' : ''}`}
+                cx="28"
+                cy="28"
+                r={radius}
+                strokeDasharray={circumference}
+                strokeDashoffset={dashOffset}
+              />
+            </svg>
+            <div className="progress-ring-label">{progress.percent}%</div>
           </div>
-
-          <div style={{ marginTop: 6, fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-            {isWorking
-              ? '后台正在执行当前阶段并自检，页面每 5 秒自动同步进度，请勿重复提交或新开会话。'
-              : isWaitingConfirm
-                ? '本轮制作与质量门禁已通过，请在中间工作区查看并确认。'
-                : order.source === 'archive'
-                  ? '已完成交付并归档。'
-                  : '可在左侧操作或随时通过工作台流转。'}
-          </div>
-
-          {workingCount > 1 ? (
-            <div style={{ marginTop: 5, fontSize: 11, color: 'var(--ink-danger)' }}>
-              提醒：检测到该窗口有 {workingCount} 个并发会话正在运行，建议稍候其一收敛。
-            </div>
-          ) : null}
-        </div>
-
-        {/* 简洁明了的关键状态字段 */}
-        <div
-          style={{
-            marginTop: 10,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 6,
-            fontSize: 11.5,
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-            <span style={{ color: 'var(--text-muted)', flexShrink: 0 }}>当前阶段</span>
-            <span style={{ color: 'var(--text-primary)', fontWeight: 600, textAlign: 'right' }}>
-              {order.stageLabel}
-            </span>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-            <span style={{ color: 'var(--text-muted)', flexShrink: 0 }}>执行模型</span>
-            <span style={{ color: 'var(--ink-accent)', fontWeight: 500, textAlign: 'right' }}>
-              {activeModelShort}
-              {activeEffortShort ? ` · ${activeEffortShort}` : ''}
-            </span>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-            <span style={{ color: 'var(--text-muted)', flexShrink: 0 }}>会话轮次</span>
-            <span style={{ color: 'var(--text-secondary)', textAlign: 'right' }}>
-              共 {order.sessions.length} 轮
-              {latestSession?.launched_at ? `（最近 ${latestSession.launched_at}）` : ''}
-            </span>
-          </div>
-        </div>
-
-        {order.orcaLive?.comment ? (
-          <div
-            style={{
-              marginTop: 8,
-              padding: '6px 8px',
-              background: 'var(--bg-canvas)',
-              border: '1px solid var(--border-hairline)',
-              borderRadius: 3,
-              fontSize: 11.5,
-              color: 'var(--text-secondary)',
-            }}
-          >
-            进度备注：{order.orcaLive.comment}
-          </div>
-        ) : null}
-
-        <div className="mono" style={{ marginTop: 8, fontSize: 10.5, color: 'var(--text-muted)', wordBreak: 'break-all' }}>
-          目录: {order.worktreePath}
-        </div>
-
-        {/* 2. 制作途中模型切换 */}
-        {order.source === 'order' ? (
-          <div
-            style={{
-              marginTop: 10,
-              padding: '8px 9px',
-              background: 'var(--bg-canvas)',
-              border: '1px solid var(--border-hairline)',
-              borderRadius: 4,
-            }}
-          >
+          <div style={{ minWidth: 0, flex: 1 }}>
             <div
               style={{
                 display: 'flex',
                 alignItems: 'center',
-                justifyContent: 'space-between',
-                marginBottom: 6,
-                fontSize: 11.5,
-                fontWeight: 600,
-                color: 'var(--accent-gold)',
+                gap: 6,
+                fontWeight: 700,
+                fontSize: 13,
+                color: isWorking
+                  ? 'var(--ink-warn)'
+                  : isDelivered
+                    ? 'var(--ink-success)'
+                    : 'var(--text-primary)',
               }}
             >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                <Cpu size={12} />
-                制作途中模型切换
-              </span>
-              <span style={{ fontSize: 10.5, color: 'var(--text-muted)', fontWeight: 400 }}>
-                {isWorking ? '运行完成后可切换' : '空闲时可接力'}
+              {isWorking ? <span className="pulse-dot" /> : null}
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {isWorking ? `正在执行 · ${progress.headline}` : progress.headline}
               </span>
             </div>
+            <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 3, lineHeight: 1.45 }}>
+              {order?.orcaLive?.comment || progress.caption}
+            </div>
+          </div>
+        </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 92px', gap: 6, marginBottom: 6 }}>
+        {/* 3. 2x2 Tangible Artifact Readiness Strip */}
+        {order ? (
+          <div className="progress-metrics-grid">
+            <div className="progress-metric-tile">
+              <span className="progress-metric-val">{assetTotal}</span>
+              <span className="progress-metric-lbl">原始素材项</span>
+            </div>
+            <div className="progress-metric-tile">
+              <span className="progress-metric-val">{skelPages > 0 ? `${skelPages} 页` : '—'}</span>
+              <span className="progress-metric-lbl">页面骨架</span>
+            </div>
+            <div className="progress-metric-tile">
+              <span className="progress-metric-val">{samplePages > 0 ? `${samplePages} 页` : '—'}</span>
+              <span className="progress-metric-lbl">样稿预览图</span>
+            </div>
+            <div className="progress-metric-tile">
+              <span className="progress-metric-val">{fullPages > 0 ? `${fullPages} 页` : '—'}</span>
+              <span className="progress-metric-lbl">成稿预览图</span>
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      {/* 4. Interactive 6-Stage Vertical Timeline */}
+      <div className="dock-scroll">
+        <div
+          className="mono"
+          style={{
+            fontSize: 10.5,
+            fontWeight: 600,
+            color: 'var(--text-muted)',
+            letterSpacing: '0.06em',
+            padding: '2px 4px 4px',
+          }}
+        >
+          6 步制作流水线
+        </div>
+        <div className="progress-timeline">
+          {progress.steps.map((step, idx) => {
+            const isLast = idx === progress.steps.length - 1;
+            const isActiveWorking = step.state === 'current' && isWorking;
+            return (
+              <button
+                key={step.code}
+                type="button"
+                className={`timeline-step ${step.state} ${isActiveWorking ? 'working' : ''}`}
+                disabled={!order || !onJumpStageTab}
+                onClick={() => {
+                  if (order && onJumpStageTab) onJumpStageTab(step.tabIdx);
+                }}
+              >
+                <div className="timeline-rail-col">
+                  <span
+                    className={`timeline-node ${
+                      step.state === 'done'
+                        ? 'done'
+                        : isActiveWorking
+                          ? 'working'
+                          : step.state === 'current'
+                            ? 'current'
+                            : ''
+                    }`}
+                  >
+                    {step.state === 'done' ? <Check size={11} strokeWidth={2.5} /> : step.code}
+                  </span>
+                  {!isLast ? (
+                    <span className={`timeline-connector ${step.state === 'done' ? 'done' : ''}`} />
+                  ) : null}
+                </div>
+
+                <div className="timeline-content">
+                  <div className="timeline-title-row">
+                    <span className="timeline-title">{step.title}</span>
+                    {step.state === 'current' && order ? (
+                      <span className={`badge ${isActiveWorking ? 'badge-working' : 'badge-stage'}`} style={{ fontSize: 10 }}>
+                        {isActiveWorking ? '执行中' : '当前'}
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="timeline-sub">{step.detail}</div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 5. Collapsible Model & Window Controls (only for active orders) */}
+      {order && order.source === 'order' ? (
+        <details className="dock-drawer">
+          <summary>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <Cpu size={12} />
+              模型与会话控制
+            </span>
+            <ChevronDown size={13} />
+          </summary>
+          <div className="dock-drawer-body">
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 86px', gap: 6, marginBottom: 6 }}>
               <select
                 className="field-select"
                 style={{ height: 28, fontSize: 11.5 }}
@@ -334,7 +442,6 @@ export const OrcaSessionDock: React.FC<OrcaSessionDockProps> = ({
                 value={effortDraft}
                 onChange={(e) => setEffortDraft(e.target.value)}
                 disabled={switchingModel || !modelDraft}
-                title={modelDraft ? '选择思考深度' : '先选定具体模型才可单独指定思考强度'}
               >
                 {STUDIO_EFFORT_OPTIONS.map((opt) => (
                   <option key={opt.value || 'auto'} value={opt.value}>
@@ -343,7 +450,6 @@ export const OrcaSessionDock: React.FC<OrcaSessionDockProps> = ({
                 ))}
               </select>
             </div>
-
             <div style={{ display: 'flex', gap: 6 }}>
               <button
                 type="button"
@@ -352,7 +458,7 @@ export const OrcaSessionDock: React.FC<OrcaSessionDockProps> = ({
                 disabled={switchingModel}
                 onClick={handleSaveModelPref}
               >
-                仅保存偏好
+                仅保存
               </button>
               <button
                 type="button"
@@ -361,32 +467,33 @@ export const OrcaSessionDock: React.FC<OrcaSessionDockProps> = ({
                 disabled={switchingModel || isWorking || !order.worktreeId}
                 onClick={handleSwitchModelAndResume}
               >
-                {switchingModel
-                  ? '切换中...'
-                  : isWorking
-                    ? '制作中（请稍候）'
-                    : '用所选模型接力继续'}
+                {switchingModel ? '切换中...' : isWorking ? '制作中' : '切换并继续'}
               </button>
             </div>
           </div>
-        ) : null}
-      </div>
+        </details>
+      ) : null}
 
-      {/* 3. 后台操作记录 */}
-      <div className="dock-section" style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, borderBottom: 'none' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
+      {/* 6. Collapsible Execution Logs Drawer (collapsed by default!) */}
+      <details className="dock-drawer">
+        <summary>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <Layers size={12} />
-            后台操作记录
+            后台执行日志
           </span>
-          <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-            {jobLogs.length} 行
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+              {jobLogs.length}
+            </span>
+            <ChevronDown size={13} />
           </span>
+        </summary>
+        <div className="dock-drawer-body">
+          <div className="log-box" style={{ maxHeight: 160 }}>
+            {jobLogs.length > 0 ? jobLogs.join('\n') : '暂无执行日志'}
+          </div>
         </div>
-        <div className="log-box" style={{ flex: 1, maxHeight: 'none' }}>
-          {jobLogs.length > 0 ? jobLogs.join('\n') : '等待操作（建单 / 骨架编排 / 制作样稿 / 制作成稿 / 审核修改 / 质量检查 / 归档）...'}
-        </div>
-      </div>
+      </details>
     </aside>
   );
 };

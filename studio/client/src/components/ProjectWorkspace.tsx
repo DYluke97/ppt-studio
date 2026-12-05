@@ -47,6 +47,7 @@ import { TemplatePickerModal } from './TemplatePickerModal';
 interface ProjectWorkspaceProps {
   order: OrderDetail | null;
   templates: TemplateCatalogItem[];
+  requestedTab?: { tab: number; seq: number } | null;
   onOrderUpdated: (next: OrderDetail) => void;
   onRefresh: () => void;
   onOpenLightbox: (items: LightboxItem[], startIndex: number) => void;
@@ -95,6 +96,7 @@ function stageStepIndex(stage: string): number {
 export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
   order,
   templates,
+  requestedTab,
   onOrderUpdated,
   onRefresh,
   onOpenLightbox,
@@ -144,6 +146,13 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
     setRunModel('');
     setRunEffort('');
   }, [order?.slug]);
+
+  useEffect(() => {
+    if (!requestedTab || !order) return;
+    if (requestedTab.tab >= 0 && requestedTab.tab <= 5) {
+      setActiveTab(requestedTab.tab as WorkspaceTab);
+    }
+  }, [requestedTab, order]);
 
   if (!order || !rulesDraft) {
     return (

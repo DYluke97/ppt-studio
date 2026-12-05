@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Archive, FolderOpen, Search, Terminal } from 'lucide-react';
+import { Archive, ChevronDown, ChevronRight, FolderOpen, Plus, Search, Terminal } from 'lucide-react';
 import type { OrderSummary } from '@shared/types';
 import { mediaUrl } from '../api';
 
@@ -8,12 +8,13 @@ interface ProjectSidebarProps {
   archivedProjects: OrderSummary[];
   selectedSlug: string | null;
   onSelect: (slug: string) => void;
+  onStartNewProject: () => void;
 }
 
 function mapAgentStateLabel(state?: string, wtStatus?: string): string {
   const s = (state || '').toLowerCase();
   const w = (wtStatus || '').toLowerCase();
-  if (s === 'working' || s === 'running' || s === 'in-progress' || w === 'working') return '运行中';
+  if (s === 'working' || s === 'running' || s === 'in-progress' || w === 'working') return '制作中';
   if (s === 'done' || s === 'completed') return '已完成';
   if (s === 'in-review') return '待确认';
   return '独立窗口';
@@ -32,9 +33,11 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
   archivedProjects,
   selectedSlug,
   onSelect,
+  onStartNewProject,
 }) => {
   const [query, setQuery] = useState('');
-  const [showArchive, setShowArchive] = useState(true);
+  // 历史归档单默认收起，保持首屏清爽
+  const [showArchive, setShowArchive] = useState(false);
 
   const q = query.trim().toLowerCase();
   const filteredOrders = useMemo(
@@ -60,6 +63,8 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
       ),
     [archivedProjects, q],
   );
+
+  const isArchiveVisible = showArchive || Boolean(q);
 
   const renderCard = (o: OrderSummary) => {
     const selected = o.slug === selectedSlug;
@@ -109,9 +114,9 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
           <span className={stageBadgeClass(o.stage)}>{o.stageLabel}</span>
           {o.worktreeId ? (
             isWorkingCard ? (
-              <span className="badge badge-working" title="独立窗口正在执行制作任务">
+              <span className="badge badge-working" title="正在执行制作任务">
                 <span className="pulse-dot" style={{ width: 6, height: 6 }} />
-                运行中
+                制作中
               </span>
             ) : (
               <span className="badge" title="独立项目窗口">
@@ -138,7 +143,7 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
             size={13}
             style={{
               position: 'absolute',
-              left: 9,
+              left: 10,
               top: '50%',
               transform: 'translateY(-50%)',
               color: 'var(--text-muted)',
@@ -146,8 +151,8 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
           />
           <input
             className="field-input"
-            style={{ paddingLeft: 28, height: 30, fontSize: 12 }}
-            placeholder="搜索客户 / 主题 / 订单号..."
+            style={{ paddingLeft: 30, height: 32, fontSize: 12 }}
+            placeholder="搜索项目名称或编号..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -155,38 +160,67 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
       </div>
 
       <div className="sidebar-scroll">
+        <button
+          type="button"
+          className={`sidebar-new-btn ${selectedSlug === null ? 'active' : ''}`}
+          onClick={onStartNewProject}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Plus size={14} />
+            新建演示项目
+          </span>
+          <span className="mono" style={{ fontSize: 10.5, opacity: 0.75 }}>
+            NEW
+          </span>
+        </button>
+
         <div className="sidebar-group-title">
-          <span>进行中项目 ({filteredOrders.length})</span>
+          <span>进行中 ({filteredOrders.length})</span>
         </div>
         {filteredOrders.length === 0 ? (
           <div
             style={{
               padding: '14px 10px',
-              border: '1px dashed var(--border-hairline)',
-              borderRadius: 4,
+              border: '1px solid var(--border-hairline)',
+              borderRadius: 5,
+              background: 'var(--bg-elevated)',
               color: 'var(--text-muted)',
               fontSize: 11.5,
               textAlign: 'center',
-              marginBottom: 12,
+              marginBottom: 14,
             }}
           >
-            暂无进行中项目
-            <br />
-            点击右上角「新建项目」或通过 CLI / MCP 创建
+            当前暂无进行中项目
           </div>
         ) : (
           filteredOrders.map(renderCard)
         )}
 
-        <div
+        <button
+          type="button"
           className="sidebar-group-title"
-          style={{ marginTop: 10, cursor: 'pointer' }}
+          style={{
+            width: '100%',
+            background: 'none',
+            border: 'none',
+            borderTop: '1px solid var(--border-hairline)',
+            marginTop: 8,
+            paddingTop: 12,
+            cursor: 'pointer',
+          }}
           onClick={() => setShowArchive((v) => !v)}
         >
-          <span>历史交付与参考项目 ({filteredArchives.length})</span>
-          <span>{showArchive ? '收起' : '展开'}</span>
-        </div>
-        {showArchive ? filteredArchives.map(renderCard) : null}
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            {isArchiveVisible ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+            历史归档 ({filteredArchives.length})
+          </span>
+          <span style={{ fontSize: 10.5, fontWeight: 500 }}>
+            {isArchiveVisible ? '收起' : '展开'}
+          </span>
+        </button>
+        {isArchiveVisible ? (
+          <div style={{ marginTop: 4 }}>{filteredArchives.map(renderCard)}</div>
+        ) : null}
       </div>
     </aside>
   );

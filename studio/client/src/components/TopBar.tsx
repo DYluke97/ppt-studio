@@ -40,7 +40,6 @@ export const TopBar: React.FC<TopBarProps> = ({
         <div className="brand-mark">
           <span className="brand-dot" />
           <span className="brand-title">PPT Studio</span>
-          <span className="brand-sub">Open-Source AI PPT Workbench · CLI / API / MCP</span>
         </div>
 
         <nav className="nav-tabs" aria-label="主工作区导航">
@@ -50,7 +49,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             onClick={() => onChangeTab('workspace')}
           >
             <FolderKanban size={14} />
-            项目工作台
+            工作台
           </button>
           <button
             type="button"
@@ -58,7 +57,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             onClick={() => onChangeTab('templates')}
           >
             <Layers size={14} />
-            模板与案例库
+            模板库
           </button>
           <button
             type="button"
@@ -66,42 +65,49 @@ export const TopBar: React.FC<TopBarProps> = ({
             onClick={() => onChangeTab('assets')}
           >
             <Image size={14} />
-            扩展素材库
+            素材库
           </button>
         </nav>
       </div>
 
       <div className="topbar-right">
-        <div className="status-chip" title="推荐同时活跃 2-5 个并行项目">
-          <span>进行中项目</span>
-          <strong
+        <div
+          className="topbar-meta-quiet"
+          title={`${sseOnline ? '实时同步在线' : '连接重连中'} · 当前进行中 ${activeCount} / 建议并发上限 ${maxRecommended}`}
+        >
+          <span className={`live-dot ${sseOnline ? 'online' : 'warn'}`} />
+          <span
             className="mono"
-            style={{ color: activeCount >= maxRecommended ? 'var(--ink-warn)' : 'var(--text-primary)' }}
+            style={{
+              color: activeCount >= maxRecommended ? 'var(--ink-warn)' : 'var(--text-secondary)',
+              fontWeight: 500,
+            }}
           >
-            {activeCount} / {maxRecommended}
-          </strong>
+            {activeCount}/{maxRecommended}
+          </span>
         </div>
 
-        <div className="status-chip">
-          <span className={`live-dot ${sseOnline ? 'online' : 'warn'}`} />
-          <span>{sseOnline ? '实时在线' : '重连中'}</span>
-        </div>
+        <button
+          type="button"
+          className="btn-icon-ghost"
+          onClick={onRefresh}
+          title="刷新状态"
+          aria-label="刷新状态"
+        >
+          <RefreshCw size={14} />
+        </button>
 
         {activeTab === 'workspace' && onToggleDock ? (
           <button
             type="button"
-            className="btn btn-sm"
+            className="btn-icon-ghost"
             onClick={onToggleDock}
-            title={dockOpen ? '收起右侧执行面板（释放更大看图空间）' : '展开右侧执行面板'}
+            title={dockOpen ? '收起右侧进度栏' : '展开右侧进度栏'}
+            aria-label={dockOpen ? '收起右侧进度栏' : '展开右侧进度栏'}
           >
-            {dockOpen ? <PanelRightClose size={13} /> : <PanelRightOpen size={13} />}
+            {dockOpen ? <PanelRightClose size={14} /> : <PanelRightOpen size={14} />}
           </button>
         ) : null}
-
-        <button type="button" className="btn btn-sm" onClick={onRefresh} title="刷新全部项目与执行器状态">
-          <RefreshCw size={13} />
-          刷新
-        </button>
 
         <button type="button" className="btn btn-primary" onClick={onOpenNewProject}>
           <Plus size={14} />

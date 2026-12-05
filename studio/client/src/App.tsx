@@ -37,8 +37,8 @@ export const App: React.FC = () => {
   const [sseOnline, setSseOnline] = useState(false);
   const [jobLogs, setJobLogs] = useState<string[]>([]);
 
-  const [showNewModal, setShowNewModal] = useState(false);
   const [modalInitialTpl, setModalInitialTpl] = useState<TemplateSelection | null>(null);
+  const [requestedTab, setRequestedTab] = useState<{ tab: number; seq: number } | null>(null);
   const [lightbox, setLightbox] = useState<{ items: LightboxItem[]; index: number } | null>(null);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
   const [dockOpen, setDockOpen] = useState<boolean>(() => {
@@ -83,7 +83,7 @@ export const App: React.FC = () => {
         ? preferSlug
         : selectedSlug && allSlugs.includes(selectedSlug)
           ? selectedSlug
-          : res.orders[0]?.slug ?? res.archivedProjects[0]?.slug ?? null;
+          : res.orders[0]?.slug ?? null;
     setSelectedSlug(nextSlug);
     return nextSlug;
   }, [selectedSlug]);
@@ -198,9 +198,15 @@ export const App: React.FC = () => {
     }
   };
 
+  const openNewProjectCanvas = (tpl: TemplateSelection | null = null) => {
+    setModalInitialTpl(tpl);
+    setSelectedSlug(null);
+    setSelectedDetail(null);
+    setActiveTab('workspace');
+  };
+
   const handleCreateWithTemplate = (sel: TemplateSelection) => {
-    setModalInitialTpl(sel);
-    setShowNewModal(true);
+    openNewProjectCanvas(sel);
   };
 
   const handleCreateFromArchive = (archiveOrder: OrderDetail) => {
@@ -226,10 +232,7 @@ export const App: React.FC = () => {
         sseOnline={sseOnline}
         dockOpen={dockOpen}
         onToggleDock={toggleDock}
-        onOpenNewProject={() => {
-          setModalInitialTpl(null);
-          setShowNewModal(true);
-        }}
+        onOpenNewProject={() => openNewProjectCanvas(null)}
         onRefresh={handleRefreshAll}
       />
 
@@ -241,27 +244,50 @@ export const App: React.FC = () => {
               archivedProjects={archivedProjects}
               selectedSlug={selectedSlug}
               onSelect={(slug) => setSelectedSlug(slug)}
+              onStartNewProject={() => openNewProjectCanvas(null)}
             />
-            <ProjectWorkspace
-              order={selectedDetail}
-              templates={templates}
-              onOrderUpdated={(next) => {
-                setSelectedDetail(next);
-                loadOrderList(next.slug).catch(() => {});
-              }}
-              onRefresh={handleRefreshAll}
-              onOpenLightbox={(items, startIndex) => setLightbox({ items, index: startIndex })}
-              onJumpToTemplates={() => setActiveTab('templates')}
-              onJumpToAssets={() => setActiveTab('assets')}
-              onCreateFromOrderStyle={handleCreateFromArchive}
-              onNotifyToast={showToast}
-            />
+            {selectedDetail ? (
+              <ProjectWorkspace
+                order={selectedDetail}
+                templates={templates}
+                requestedTab={requestedTab}
+                onOrderUpdated={(next) => {
+                  setSelectedDetail(next);
+                  loadOrderList(next.slug).catch(() => {});
+                }}
+                onRefresh={handleRefreshAll}
+                onOpenLightbox={(items, startIndex) => setLightbox({ items, index: startIndex })}
+                onJumpToTemplates={() => setActiveTab('templates')}
+                onJumpToAssets={() => setActiveTab('assets')}
+                onCreateFromOrderStyle={handleCreateFromArchive}
+                onNotifyToast={showToast}
+              />
+            ) : (
+              <NewProjectModal
+                mode="inline"
+                templates={templates}
+                initialTemplate={modalInitialTpl}
+                activeCount={activeCount}
+                maxRecommended={maxRecommended}
+                onOpenLightbox={(items, startIndex) => setLightbox({ items, index: startIndex })}
+                onCreated={async (slug) => {
+                  setModalInitialTpl(null);
+                  setActiveTab('workspace');
+                  const chosen = await loadOrderList(slug);
+                  await loadSelectedDetail(chosen);
+                  showToast('success', `项目 ${slug} 创建成功`);
+                }}
+              />
+            )}
             {dockOpen ? (
               <OrcaSessionDock
                 order={selectedDetail}
                 jobLogs={jobLogs}
                 onOrderUpdated={(next) => setSelectedDetail(next)}
                 onRefresh={handleRefreshAll}
+                onJumpStageTab={(tabIdx) =>
+                  setRequestedTab((prev) => ({ tab: tabIdx, seq: (prev?.seq ?? 0) + 1 }))
+                }
                 onNotifyToast={showToast}
               />
             ) : null}
@@ -285,23 +311,6 @@ export const App: React.FC = () => {
           />
         )}
       </div>
-
-      {showNewModal ? (
-        <NewProjectModal
-          templates={templates}
-          initialTemplate={modalInitialTpl}
-          activeCount={activeCount}
-          maxRecommended={maxRecommended}
-          onClose={() => setShowNewModal(false)}
-          onOpenLightbox={(items, startIndex) => setLightbox({ items, index: startIndex })}
-          onCreated={async (slug) => {
-            setActiveTab('workspace');
-            const chosen = await loadOrderList(slug);
-            await loadSelectedDetail(chosen);
-            showToast('success', `项目 ${slug} 创建成功`);
-          }}
-        />
-      ) : null}
 
       {lightbox ? (
         <LightboxModal
