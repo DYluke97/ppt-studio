@@ -159,16 +159,32 @@ export const TemplatePickerModal: React.FC<TemplatePickerModalProps> = ({
                     <img src={mediaUrl(preview)} alt={item.name} loading="lazy" />
                   ) : (
                     <div
+                      className="specimen-card"
                       style={{
-                        width: '100%',
-                        height: '100%',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: 'var(--text-muted)',
+                        background: item.palette[0]
+                          ? `#${item.palette[0].replace(/^#/, '')}`
+                          : 'var(--bg-elevated)',
+                        color: item.palette[1]
+                          ? `#${item.palette[1].replace(/^#/, '')}`
+                          : 'var(--text-primary)',
                       }}
                     >
-                      暂无预览图
+                      <div className="mono" style={{ fontSize: 10, opacity: 0.72 }}>
+                        {item.categoryLabel}
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
+                        <span style={{ fontSize: 28, fontWeight: 700, letterSpacing: '-0.03em', lineHeight: 1 }}>
+                          Aa
+                        </span>
+                        <span style={{ fontSize: 12, fontWeight: 600, opacity: 0.9, textAlign: 'right' }}>
+                          {item.name.replace(/[（(].*?[）)]/g, '').trim()}
+                        </span>
+                      </div>
+                      <div className="specimen-bars">
+                        {(item.palette.length ? item.palette : ['#141413', '#1746A2', '#E4E2D9']).map((hx) => (
+                          <span key={hx} style={{ background: `#${hx.replace(/^#/, '')}` }} />
+                        ))}
+                      </div>
                     </div>
                   )}
                   {isBound ? (

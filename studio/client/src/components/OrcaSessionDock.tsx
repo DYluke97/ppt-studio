@@ -178,30 +178,30 @@ export const OrcaSessionDock: React.FC<OrcaSessionDockProps> = ({
             padding: '10px 11px',
             borderRadius: 4,
             border: isWorking
-              ? '1px solid rgba(240, 185, 122, 0.7)'
+              ? '1px solid var(--border-warn)'
               : isWaitingConfirm
-                ? '1px solid rgba(109, 156, 126, 0.55)'
+                ? '1px solid var(--border-success)'
                 : '1px solid var(--border-hairline)',
             background: isWorking
-              ? 'rgba(199, 139, 74, 0.14)'
+              ? 'var(--bg-warn)'
               : isWaitingConfirm
-                ? 'rgba(109, 156, 126, 0.12)'
-                : 'var(--bg-canvas)',
+                ? 'var(--bg-success)'
+                : 'var(--bg-elevated)',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
             {isWorking ? (
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontWeight: 600, fontSize: 12.5, color: '#f5c78b' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontWeight: 600, fontSize: 12.5, color: 'var(--ink-warn)' }}>
                 <span className="pulse-dot" />
                 独立窗口正在制作中
               </span>
             ) : isWaitingConfirm ? (
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 12.5, color: '#9dd1b0' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 12.5, color: 'var(--ink-success)' }}>
                 <CheckCircle2 size={13} />
                 本阶段已完成 · 待你确认
               </span>
             ) : order.source === 'archive' ? (
-              <span style={{ fontWeight: 600, fontSize: 12.5, color: '#9dd1b0' }}>
+              <span style={{ fontWeight: 600, fontSize: 12.5, color: 'var(--ink-success)' }}>
                 历史归档成品（只读）
               </span>
             ) : (
@@ -225,7 +225,7 @@ export const OrcaSessionDock: React.FC<OrcaSessionDockProps> = ({
           </div>
 
           {workingCount > 1 ? (
-            <div style={{ marginTop: 5, fontSize: 11, color: '#ff9f89' }}>
+            <div style={{ marginTop: 5, fontSize: 11, color: 'var(--ink-danger)' }}>
               提醒：检测到该窗口有 {workingCount} 个并发会话正在运行，建议稍候其一收敛。
             </div>
           ) : null}
@@ -249,7 +249,7 @@ export const OrcaSessionDock: React.FC<OrcaSessionDockProps> = ({
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
             <span style={{ color: 'var(--text-muted)', flexShrink: 0 }}>执行模型</span>
-            <span style={{ color: '#e4c88c', textAlign: 'right' }}>
+            <span style={{ color: 'var(--ink-accent)', fontWeight: 500, textAlign: 'right' }}>
               {activeModelShort}
               {activeEffortShort ? ` · ${activeEffortShort}` : ''}
             </span>

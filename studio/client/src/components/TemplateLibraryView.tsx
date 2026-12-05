@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Check, ExternalLink, Eye, Plus, Sparkles, Wand2 } from 'lucide-react';
+import { Check, ExternalLink, Eye, Plus, Search, SlidersHorizontal } from 'lucide-react';
 import type {
   OrderDetail,
   TemplateCatalogItem,
@@ -102,12 +102,12 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
       <div className="nl-matcher-box">
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
           <div>
-            <div style={{ fontSize: 15, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Wand2 size={16} style={{ color: 'var(--accent-gold)' }} />
-              自然语言智能选模板引擎
+            <div style={{ fontSize: 15, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8, letterSpacing: '-0.01em' }}>
+              <SlidersHorizontal size={15} style={{ color: 'var(--accent-ikb)' }} />
+              按需求检索模板与视觉体系
             </div>
-            <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 2 }}>
-              用大白话描述你的汇报行业、受众、色系、是否要动效或地图表格，系统自动匹配实战案例与风格配方
+            <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 3 }}>
+              输入汇报行业、受众与色系偏好，直接匹配对应母版、皮肤规范与开源字体配方
             </div>
           </div>
           {matchResult ? (
@@ -141,8 +141,8 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
             disabled={matching}
             onClick={() => runMatch()}
           >
-            <Sparkles size={14} />
-            {matching ? '分析中...' : '智能推荐模板'}
+            <Search size={14} />
+            {matching ? '检索中...' : '检索匹配方案'}
           </button>
         </div>
 
@@ -187,8 +187,8 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                 />
               ) : null}
               <div>
-                <div style={{ fontSize: 12, color: '#9dd1b0', fontWeight: 600 }}>
-                  最佳全链路组合方案（主模板 + 皮肤 + 字体 + 美学构件）
+                <div style={{ fontSize: 12, color: 'var(--ink-success)', fontWeight: 600 }}>
+                  推荐组合方案（主模板 + 视觉皮肤 + 字体 + 版式构件）
                 </div>
                 <div style={{ fontSize: 13, fontWeight: 600, marginTop: 2 }}>
                   {matchResult.recommendedCombo.selection.name}
@@ -284,16 +284,32 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                   <img src={mediaUrl(preview)} alt={item.name} loading="lazy" />
                 ) : (
                   <div
+                    className="specimen-card"
                     style={{
-                      width: '100%',
-                      height: '100%',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      color: 'var(--text-muted)',
+                      background: item.palette[0]
+                        ? `#${item.palette[0].replace(/^#/, '')}`
+                        : 'var(--bg-elevated)',
+                      color: item.palette[1]
+                        ? `#${item.palette[1].replace(/^#/, '')}`
+                        : 'var(--text-primary)',
                     }}
                   >
-                    暂无预览图
+                    <div className="mono" style={{ fontSize: 10, opacity: 0.72, letterSpacing: '0.06em' }}>
+                      {item.categoryLabel}
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
+                      <span style={{ fontSize: 30, fontWeight: 700, letterSpacing: '-0.03em', lineHeight: 1 }}>
+                        Aa
+                      </span>
+                      <span style={{ fontSize: 12.5, fontWeight: 600, opacity: 0.9, textAlign: 'right' }}>
+                        {item.name.replace(/[（(].*?[）)]/g, '').trim()}
+                      </span>
+                    </div>
+                    <div className="specimen-bars">
+                      {(item.palette.length ? item.palette : ['#141413', '#1746A2', '#E4E2D9']).map((hx) => (
+                        <span key={hx} style={{ background: `#${hx.replace(/^#/, '')}` }} />
+                      ))}
+                    </div>
                   </div>
                 )}
                 {matchPercent !== undefined ? (
@@ -317,7 +333,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
                 <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>{item.subtitle}</div>
                 <div style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
                   {reasons.length > 0 ? (
-                    <span style={{ color: '#9dd1b0' }}>命中理由：{reasons.join(' · ')}</span>
+                    <span style={{ color: 'var(--ink-success)', fontWeight: 500 }}>命中理由：{reasons.join(' · ')}</span>
                   ) : (
                     item.summary
                   )}

@@ -1,5 +1,13 @@
 import React from 'react';
-import { FolderKanban, Image, Layers, Plus, RefreshCw } from 'lucide-react';
+import {
+  FolderKanban,
+  Image,
+  Layers,
+  PanelRightClose,
+  PanelRightOpen,
+  Plus,
+  RefreshCw,
+} from 'lucide-react';
 
 export type StudioTab = 'workspace' | 'templates' | 'assets';
 
@@ -9,6 +17,8 @@ interface TopBarProps {
   activeCount: number;
   maxRecommended: number;
   sseOnline: boolean;
+  dockOpen?: boolean;
+  onToggleDock?: () => void;
   onOpenNewProject: () => void;
   onRefresh: () => void;
 }
@@ -19,6 +29,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   activeCount,
   maxRecommended,
   sseOnline,
+  dockOpen = true,
+  onToggleDock,
   onOpenNewProject,
   onRefresh,
 }) => {
@@ -62,15 +74,29 @@ export const TopBar: React.FC<TopBarProps> = ({
       <div className="topbar-right">
         <div className="status-chip" title="推荐同时活跃 2-5 个并行项目">
           <span>进行中项目</span>
-          <strong className="mono" style={{ color: activeCount >= maxRecommended ? '#f0b97a' : '#efece4' }}>
+          <strong
+            className="mono"
+            style={{ color: activeCount >= maxRecommended ? 'var(--ink-warn)' : 'var(--text-primary)' }}
+          >
             {activeCount} / {maxRecommended}
           </strong>
         </div>
 
         <div className="status-chip">
           <span className={`live-dot ${sseOnline ? 'online' : 'warn'}`} />
-          <span>{sseOnline ? '实时联动在线' : '重连中'}</span>
+          <span>{sseOnline ? '实时在线' : '重连中'}</span>
         </div>
+
+        {activeTab === 'workspace' && onToggleDock ? (
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={onToggleDock}
+            title={dockOpen ? '收起右侧执行面板（释放更大看图空间）' : '展开右侧执行面板'}
+          >
+            {dockOpen ? <PanelRightClose size={13} /> : <PanelRightOpen size={13} />}
+          </button>
+        ) : null}
 
         <button type="button" className="btn btn-sm" onClick={onRefresh} title="刷新全部项目与执行器状态">
           <RefreshCw size={13} />

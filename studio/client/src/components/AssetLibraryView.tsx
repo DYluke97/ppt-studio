@@ -45,7 +45,7 @@ export const AssetLibraryView: React.FC<AssetLibraryViewProps> = ({
   const [indFilter, setIndFilter] = useState('all');
   const [iconQuery, setIconQuery] = useState('医疗');
   const [iconPack, setIconPack] = useState('all');
-  const [iconColor, setIconColor] = useState('EFECE4');
+  const [iconColor, setIconColor] = useState('1450A3');
   const [icons, setIcons] = useState<IconEntry[]>([]);
   const [iconTotal, setIconTotal] = useState(0);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -408,7 +408,7 @@ export const AssetLibraryView: React.FC<AssetLibraryViewProps> = ({
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    background: '#11110f',
+                    background: iconColor.toUpperCase() === 'EFECE4' ? '#262522' : 'var(--bg-elevated)',
                     borderRadius: 4,
                     border: '1px solid var(--border-hairline)',
                   }}

@@ -41,6 +41,25 @@ export const App: React.FC = () => {
   const [modalInitialTpl, setModalInitialTpl] = useState<TemplateSelection | null>(null);
   const [lightbox, setLightbox] = useState<{ items: LightboxItem[]; index: number } | null>(null);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
+  const [dockOpen, setDockOpen] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('ppt_studio_dock_open') !== '0';
+    } catch {
+      return true;
+    }
+  });
+
+  const toggleDock = useCallback(() => {
+    setDockOpen((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('ppt_studio_dock_open', next ? '1' : '0');
+      } catch {
+        // ignore storage error
+      }
+      return next;
+    });
+  }, []);
 
   const showToast = useCallback((type: 'success' | 'error', msg: string) => {
     setToast({ type, msg });
@@ -205,6 +224,8 @@ export const App: React.FC = () => {
         activeCount={activeCount}
         maxRecommended={maxRecommended}
         sseOnline={sseOnline}
+        dockOpen={dockOpen}
+        onToggleDock={toggleDock}
         onOpenNewProject={() => {
           setModalInitialTpl(null);
           setShowNewModal(true);
@@ -235,13 +256,15 @@ export const App: React.FC = () => {
               onCreateFromOrderStyle={handleCreateFromArchive}
               onNotifyToast={showToast}
             />
-            <OrcaSessionDock
-              order={selectedDetail}
-              jobLogs={jobLogs}
-              onOrderUpdated={(next) => setSelectedDetail(next)}
-              onRefresh={handleRefreshAll}
-              onNotifyToast={showToast}
-            />
+            {dockOpen ? (
+              <OrcaSessionDock
+                order={selectedDetail}
+                jobLogs={jobLogs}
+                onOrderUpdated={(next) => setSelectedDetail(next)}
+                onRefresh={handleRefreshAll}
+                onNotifyToast={showToast}
+              />
+            ) : null}
           </>
         ) : activeTab === 'templates' ? (
           <TemplateLibraryView

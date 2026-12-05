@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { FolderSearch, Sparkles, Upload, X } from 'lucide-react';
+import { FolderSearch, Search, Upload, X } from 'lucide-react';
 import {
   DEFAULT_ORDER_RULES,
   RUNNER_MODE_OPTIONS,
@@ -226,7 +226,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
 
         <div className="equal-grid">
           <div className="field-group">
-            <label className="field-label">指定模型（可选 · 默认按档位智能调度）</label>
+            <label className="field-label">指定模型（可选 · 默认按阶段路由）</label>
             <select
               className="field-select"
               value={model}
@@ -290,8 +290,8 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
               disabled={matching}
               onClick={runNlMatch}
             >
-              <Sparkles size={13} />
-              {matching ? '匹配中...' : '智能选模板'}
+              <Search size={13} />
+              {matching ? '检索中...' : '按需求匹配'}
             </button>
           </div>
 
@@ -302,21 +302,21 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                 alignItems: 'center',
                 gap: 10,
                 marginTop: 10,
-                padding: '8px 10px',
-                border: '1px solid rgba(196,164,107,0.45)',
-                borderRadius: 4,
-                background: 'rgba(196,164,107,0.07)',
+                padding: '9px 11px',
+                border: '1px solid var(--border-accent)',
+                borderRadius: 5,
+                background: 'var(--bg-accent)',
               }}
             >
               {selectedTemplate.previewPath ? (
                 <img
                   src={mediaUrl(selectedTemplate.previewPath)}
                   alt={selectedTemplate.name}
-                  style={{ width: 88, height: 50, objectFit: 'cover', borderRadius: 2 }}
+                  style={{ width: 88, height: 50, objectFit: 'cover', borderRadius: 3 }}
                 />
               ) : null}
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontWeight: 600, fontSize: 12.5, color: '#ebd39f' }}>
+                <div style={{ fontWeight: 600, fontSize: 12.5, color: 'var(--ink-accent)' }}>
                   已选定：{selectedTemplate.name}
                 </div>
                 <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
@@ -488,7 +488,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
               创建后立即触发当前 Runner（刷新 HANDOFF.md / 生成骨架）
             </label>
             {activeCount >= maxRecommended ? (
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#f0b97a', cursor: 'pointer' }}>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--ink-warn)', cursor: 'pointer' }}>
                 <input
                   type="checkbox"
                   checked={forceCreate}
@@ -501,7 +501,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
         </div>
 
         {err ? (
-          <div style={{ color: '#ff9f89', fontSize: 12, marginBottom: 10 }}>{err}</div>
+          <div style={{ color: 'var(--ink-danger)', fontSize: 12, marginBottom: 10 }}>{err}</div>
         ) : null}
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>

@@ -500,7 +500,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
               className={`stepper-item ${isSelected ? 'active' : ''} ${isCompleted ? 'completed' : ''}`}
               onClick={() => setActiveTab(t.idx)}
             >
-              <span className="stepper-num">{isCompleted ? '✓' : t.idx + 1}</span>
+              <span className="stepper-num">{isCompleted ? '✓' : String(t.idx + 1).padStart(2, '0')}</span>
               <span style={{ fontWeight: isSelected ? 600 : 500, fontSize: 12.5 }}>{t.label}</span>
               {t.countText ? (
                 <span
@@ -521,7 +521,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <span className="pulse-dot" />
             <div>
-              <div style={{ fontWeight: 600, fontSize: 12.5, color: '#f8d29c' }}>
+              <div style={{ fontWeight: 600, fontSize: 12.5, color: 'var(--ink-warn)' }}>
                 独立窗口正在执行「{order.stageLabel}」
                 {order.orcaLive?.comment ? ` · ${order.orcaLive.comment}` : ''}
               </div>
@@ -653,7 +653,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                         </button>
                         <button type="button" className="btn btn-sm" onClick={onJumpToTemplates}>
                           <Layers size={11} />
-                          智能匹配
+                          检索匹配
                         </button>
                       </div>
                     ) : null}
@@ -719,7 +719,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                     >
                       暂未指定参考模板。
                       <br />
-                      {!isReadOnlyArchive ? '可点击右上角浏览全库模板，或去模板库用一句话智能匹配。' : null}
+                      {!isReadOnlyArchive ? '可点击右上角浏览全库模板，或前往模板库按需求检索匹配。' : null}
                     </div>
                   )}
                 </div>
@@ -903,7 +903,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                           <button
                             type="button"
                             className="btn btn-sm"
-                            style={{ height: 23, padding: '0 6px', color: '#e8907e' }}
+                            style={{ height: 23, padding: '0 6px', color: 'var(--ink-danger)' }}
                             title="删除此文件"
                             disabled={busyAction === `del_${f.name}`}
                             onClick={() => handleDeleteAsset(f)}
@@ -1004,7 +1004,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     {isWindowWorking ? <span className="pulse-dot" /> : null}
                     <div>
-                      <div style={{ fontWeight: 600, fontSize: 13.5, color: '#f8d29c' }}>
+                      <div style={{ fontWeight: 600, fontSize: 13.5, color: 'var(--ink-warn)' }}>
                         {isWindowWorking
                           ? '样稿正在制作与 144 DPI 视觉自检中...'
                           : order.stage === 'S2_P1P2_SAMPLE'
@@ -1235,7 +1235,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
 
                 <div className="equal-grid">
                   <div className="sub-card sub-card-warn">
-                    <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6, color: '#f0b97a' }}>
+                    <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6, color: 'var(--ink-warn)' }}>
                       客户补充需求 / 重调样稿
                     </div>
                     <textarea
@@ -1266,7 +1266,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                     style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}
                   >
                     <div>
-                      <div style={{ fontWeight: 600, fontSize: 13.5, marginBottom: 6, color: '#9dd1b0' }}>
+                      <div style={{ fontWeight: 600, fontSize: 13.5, marginBottom: 6, color: 'var(--ink-success)' }}>
                         ✓ 样例确认通过 → 制作全本成稿
                       </div>
                       <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginBottom: 8 }}>
@@ -1446,7 +1446,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                         alignItems: 'center',
                         gap: 5,
                         fontSize: 11.5,
-                        color: '#f0b97a',
+                        color: 'var(--ink-warn)',
                         cursor: 'pointer',
                       }}
                     >
@@ -1515,7 +1515,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                 {isDelivered ? (
                   <>
                     <div style={{ flex: 1, minWidth: 260 }}>
-                      <div style={{ fontWeight: 600, fontSize: 13.5, color: '#9dd1b0', marginBottom: 4 }}>
+                      <div style={{ fontWeight: 600, fontSize: 13.5, color: 'var(--ink-success)', marginBottom: 4 }}>
                         ✓ 本项目已审核满意并结单归档
                       </div>
                       <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
@@ -1533,7 +1533,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                 ) : (
                   <>
                     <div style={{ flex: 1, minWidth: 260 }}>
-                      <div style={{ fontWeight: 600, fontSize: 13.5, color: '#9dd1b0', marginBottom: 4 }}>
+                      <div style={{ fontWeight: 600, fontSize: 13.5, color: 'var(--ink-success)', marginBottom: 4 }}>
                         ✓ 审核满意，无需继续修改？直接结单归档
                       </div>
                       <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
@@ -1663,7 +1663,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     {isWindowWorking ? <span className="pulse-dot" /> : null}
                     <div>
-                      <div style={{ fontWeight: 600, fontSize: 13.5, color: '#f8d29c' }}>
+                      <div style={{ fontWeight: 600, fontSize: 13.5, color: 'var(--ink-warn)' }}>
                         {isWindowWorking
                           ? '全本成稿正在制作与逐页自检中...'
                           : '当前处于「制作全本成稿中」（等待质检过审解锁最终成稿）'}

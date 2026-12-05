@@ -12,11 +12,11 @@ import {
   LayoutGrid,
   Maximize2,
   Plus,
+  RefreshCw,
   Rows3,
   Save,
-  Sparkles,
+  SlidersHorizontal,
   Trash2,
-  Wand2,
   X,
 } from 'lucide-react';
 import {
@@ -471,7 +471,7 @@ export const SkeletonTabView: React.FC<SkeletonTabViewProps> = ({
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <span className="pulse-dot" />
               <div>
-                <div style={{ fontWeight: 600, fontSize: 13.5, color: '#f8d29c' }}>
+                <div style={{ fontWeight: 600, fontSize: 13.5, color: 'var(--ink-warn)' }}>
                   独立窗口正在梳理需求并生成可视化页面骨架...
                 </div>
                 <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 2 }}>
@@ -537,12 +537,12 @@ export const SkeletonTabView: React.FC<SkeletonTabViewProps> = ({
                   disabled={busy !== null || isWindowWorking}
                   onClick={handleAiGenerateSkeleton}
                 >
-                  <Sparkles size={13} />
+                  <RefreshCw size={13} />
                   {isWindowWorking
                     ? '窗口正在生成骨架...'
                     : busy === 'aiSkeleton'
                       ? '正在启动生成...'
-                      : 'AI 生成页面骨架'}
+                      : '生成页面骨架'}
                 </button>
                 <button
                   type="button"
@@ -615,7 +615,7 @@ export const SkeletonTabView: React.FC<SkeletonTabViewProps> = ({
                     }))
                   }
                 >
-                  <Wand2 size={12} />
+                  <SlidersHorizontal size={12} />
                   推荐勾选 3 页
                 </button>
                 <button type="button" className="btn btn-sm" onClick={handleAddSlide}>
@@ -641,7 +641,7 @@ export const SkeletonTabView: React.FC<SkeletonTabViewProps> = ({
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <span className="pulse-dot" />
               <div>
-                <div style={{ fontWeight: 600, fontSize: 13, color: '#f8d29c' }}>
+                <div style={{ fontWeight: 600, fontSize: 13, color: 'var(--ink-warn)' }}>
                   独立窗口正在执行「{order.stageLabel}」，暂勿重复提交 AI 指令
                 </div>
                 <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 2 }}>
@@ -687,12 +687,12 @@ export const SkeletonTabView: React.FC<SkeletonTabViewProps> = ({
                     disabled={busy === 'aiSkeleton' || isWindowWorking}
                     onClick={handleAiGenerateSkeleton}
                   >
-                    <Sparkles size={12} />
+                    <RefreshCw size={12} />
                     {isWindowWorking
                       ? '运行中...'
                       : busy === 'aiSkeleton'
                         ? '执行中...'
-                        : 'AI 调整骨架'}
+                        : '按意见重排骨架'}
                   </button>
                 </div>
               </div>
@@ -784,7 +784,7 @@ export const SkeletonTabView: React.FC<SkeletonTabViewProps> = ({
                       marginTop: 'auto',
                       paddingTop: 6,
                       fontSize: 11,
-                      color: '#d9c08c',
+                      color: 'var(--ink-accent)',
                       borderTop: '1px dashed var(--border-hairline)',
                     }}
                   >
@@ -848,7 +848,7 @@ export const SkeletonTabView: React.FC<SkeletonTabViewProps> = ({
                       <button
                         type="button"
                         className="btn btn-sm"
-                        style={{ height: 24, padding: '0 6px', color: '#e8907e' }}
+                        style={{ height: 24, padding: '0 6px', color: 'var(--ink-danger)' }}
                         title="删除此页"
                         onClick={() => handleDeleteSlide(idx)}
                       >
@@ -998,13 +998,13 @@ export const SkeletonTabView: React.FC<SkeletonTabViewProps> = ({
               <div
                 style={{
                   padding: '10px 14px',
-                  borderRadius: 4,
-                  border: '1px solid rgba(196, 164, 107, 0.45)',
-                  background: 'rgba(196, 164, 107, 0.08)',
+                  borderRadius: 5,
+                  border: '1px solid var(--border-accent)',
+                  background: 'var(--bg-accent)',
                   marginBottom: 12,
                 }}
               >
-                <div style={{ fontSize: 11.5, fontWeight: 600, color: '#ebd39f', marginBottom: 4 }}>
+                <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--ink-accent)', marginBottom: 4 }}>
                   视觉与版式构想
                 </div>
                 <div style={{ fontSize: 13, lineHeight: 1.65, color: 'var(--text-primary)' }}>
