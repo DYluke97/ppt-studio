@@ -888,12 +888,27 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   font-size: 11px;
   font-weight: 500;
   color: var(--text-secondary);
   background: var(--bg-panel);
   border-top: 1px solid var(--border-hairline);
   font-variant-numeric: tabular-nums;
+}
+
+.slide-thumb-footer > span:first-child {
+  white-space: nowrap;
+  flex-shrink: 0;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.slide-thumb-footer > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
 }
 
 /* Overview Proof Sheet */
