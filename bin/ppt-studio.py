@@ -236,17 +236,142 @@ def cmd_deliver(args: argparse.Namespace) -> int:
     return 0
 
 
+def _find_node_pm() -> tuple[str | None, str | None]:
+    """Detect pnpm or npm (returns (kind, executable_path))."""
+    for kind, names in (
+        ("pnpm", ("pnpm.cmd", "pnpm")),
+        ("npm", ("npm.cmd", "npm")),
+    ):
+        for name in names:
+            found = shutil.which(name)
+            if found:
+                return kind, found
+    return None, None
+
+
+def _run_node_cmd(pm_kind: str, pm_exe: str, pkg_dir: Path, subargs: list[str], env: dict[str, str]) -> None:
+    """Run pnpm/npm inside pkg_dir using cwd so flags stay 100% compatible across npm & pnpm."""
+    cmd = [pm_exe, *subargs]
+    proc = subprocess.run(cmd, cwd=str(pkg_dir), env=env, capture_output=True, text=True, encoding="utf-8")
+    if proc.returncode != 0 and pm_kind == "pnpm" and subargs[:1] == ["install"]:
+        # Retry once if pnpm v10/v12 blocks optional esbuild build scripts
+        if "ERR_PNPM_IGNORED_BUILDS" in (proc.stdout + proc.stderr):
+            retry = subprocess.run(
+                [pm_exe, "install", "--config.dangerouslyAllowAllBuilds=true"],
+                cwd=str(pkg_dir),
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+            )
+            if retry.returncode == 0:
+                return
+            proc = retry
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip()[-800:]
+        raise RuntimeError(f"{pm_kind} {' '.join(subargs)} failed in {pkg_dir.name} (exit {proc.returncode}): {detail}")
+
+
+def cmd_setup(args: argparse.Namespace) -> int:
+    """One-command zero-friction bootstrap: Python deps + config + auto npm/pnpm build for Studio & MCP."""
+    steps: list[dict[str, object]] = []
+    env = dict(os.environ)
+    env["PYTHONUTF8"] = "1"
+
+    # 1. Python dependencies
+    if not args.skip_python:
+        req_file = REPO_ROOT / "requirements.txt"
+        missing_mods = []
+        for m in ("pptx", "PIL", "lxml", "pymupdf"):
+            try:
+                __import__(m)
+            except Exception:
+                missing_mods.append(m)
+        if missing_mods or args.force:
+            proc = subprocess.run(
+                [sys.executable, "-m", "pip", "install", "-r", str(req_file)],
+                cwd=str(REPO_ROOT),
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+            )
+            if proc.returncode != 0:
+                raise RuntimeError(f"pip install failed: {(proc.stderr or proc.stdout)[-600:]}")
+            steps.append({"step": "python_deps", "status": "installed", "missingBefore": missing_mods})
+        else:
+            steps.append({"step": "python_deps", "status": "already_installed"})
+
+    # 2. Local config bootstrap (non-destructive)
+    cfg_dst = REPO_ROOT / "ppt-studio.config.json"
+    cfg_src = REPO_ROOT / "ppt-studio.config.example.json"
+    if not cfg_dst.exists() and cfg_src.exists():
+        shutil.copy2(cfg_src, cfg_dst)
+        steps.append({"step": "config", "status": "created", "path": str(cfg_dst)})
+    else:
+        steps.append({"step": "config", "status": "exists", "path": str(cfg_dst)})
+
+    # 3. Node.js Studio + MCP install & build (auto pnpm -> npm fallback)
+    pm_kind, pm_exe = _find_node_pm()
+    studio_built = (REPO_ROOT / "studio" / "dist" / "client" / "index.html").exists()
+    mcp_built = (REPO_ROOT / "mcp" / "dist" / "index.js").exists()
+
+    if not args.skip_node:
+        if not pm_kind or not pm_exe:
+            steps.append({
+                "step": "node_build",
+                "status": "skipped",
+                "warning": "Neither pnpm nor npm found in PATH. CLI & Python engine still work; install Node.js 20+ to build Web Studio & MCP.",
+            })
+        else:
+            for name, rel_dir, check_path in (
+                ("mcp", "mcp", REPO_ROOT / "mcp" / "dist" / "index.js"),
+                ("studio", "studio", REPO_ROOT / "studio" / "dist" / "client" / "index.html"),
+            ):
+                pkg_dir = REPO_ROOT / rel_dir
+                if not (pkg_dir / "node_modules").exists() or args.force:
+                    _run_node_cmd(pm_kind, pm_exe, pkg_dir, ["install"], env)
+                if not check_path.exists() or args.force or args.rebuild:
+                    _run_node_cmd(pm_kind, pm_exe, pkg_dir, ["run", "build"], env)
+                steps.append({
+                    "step": f"node_{name}",
+                    "packageManager": pm_kind,
+                    "status": "ready",
+                    "built": check_path.exists(),
+                })
+            studio_built = (REPO_ROOT / "studio" / "dist" / "client" / "index.html").exists()
+            mcp_built = (REPO_ROOT / "mcp" / "dist" / "index.js").exists()
+
+    rt = resolve_runtime_paths()
+    payload = {
+        "ok": True,
+        "repoRoot": str(REPO_ROOT),
+        "packageManager": pm_kind,
+        "studioBuilt": studio_built,
+        "mcpBuilt": mcp_built,
+        "mcpEntry": str(REPO_ROOT / "mcp" / "dist" / "index.js"),
+        "readyForPreviewExport": bool(rt.get("soffice") or (rt.get("node") and rt.get("lokit_cli"))),
+        "steps": steps,
+        "nextCommands": {
+            "startWebStudio": "python bin/ppt-studio.py serve",
+            "verifyAll": "python scripts/verify_e2e.py",
+        },
+    }
+    _out(payload, True)
+    return 0
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     studio_dir = REPO_ROOT / "studio"
-    pnpm = shutil.which("pnpm.cmd") or shutil.which("pnpm") or shutil.which("npm.cmd") or shutil.which("npm")
-    if not pnpm:
-        raise FileNotFoundError("pnpm or npm not found in PATH.")
+    pm_kind, pm_exe = _find_node_pm()
+    if not pm_kind or not pm_exe:
+        raise FileNotFoundError("Neither pnpm nor npm found in PATH. Install Node.js 20+ first.")
     env = dict(os.environ)
     env["PPT_STUDIO_PORT"] = str(args.port)
     env["PPT_STUDIO_HOST"] = args.host
     if args.build:
-        subprocess.run([pnpm, "--dir", str(studio_dir), "run", "build"], env=env, check=True)
-    subprocess.run([pnpm, "--dir", str(studio_dir), "run", "start"], env=env, check=True)
+        _run_node_cmd(pm_kind, pm_exe, studio_dir, ["run", "build"], env)
+    subprocess.run([pm_exe, "run", "start"], cwd=str(studio_dir), env=env, check=True)
     return 0
 
 
@@ -256,6 +381,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_doc = sub.add_parser("doctor", help="Check Python, Node, LibreOffice, and rendering dependencies")
     p_doc.set_defaults(func=cmd_doctor)
+
+    p_setup = sub.add_parser("setup", help="One-command bootstrap: install Python deps, auto-detect pnpm/npm, build Studio & MCP")
+    p_setup.add_argument("--skip-python", action="store_true", help="Skip pip install step")
+    p_setup.add_argument("--skip-node", action="store_true", help="Skip Studio/MCP Node install & build")
+    p_setup.add_argument("--rebuild", action="store_true", help="Force rebuild Studio & MCP bundles")
+    p_setup.add_argument("--force", action="store_true", help="Force reinstall and rebuild all dependencies")
+    p_setup.set_defaults(func=cmd_setup)
 
     p_init = sub.add_parser("init", help="Create local ppt-studio.config.json from template")
     p_init.add_argument("--force", action="store_true")

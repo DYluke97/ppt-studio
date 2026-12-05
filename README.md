@@ -78,27 +78,49 @@ flowchart TB
 - **Node.js 20+** & `pnpm` (or `npm`)
 - Optional for slide PNG/PDF preview export: **LibreOffice** (`soffice`) + **Poppler** (`pdftoppm`, or Python `PyMuPDF`)
 
-### 2. Install & Build
+### 2. One-Command Setup / 一键安装与启动（自动兼容 pnpm / npm）
 
 ```bash
-# 1. Install Python dependencies
-pip install -r requirements.txt
+git clone https://github.com/DYluke97/ppt-studio.git
+cd ppt-studio
 
-# 2. Check local runtime environment
-python bin/ppt-studio.py doctor
+# 自动装 Python 依赖、初始化配置，并自动识别 pnpm / npm 构建 Web 工作台与 MCP Server
+python bin/ppt-studio.py setup
 
-# 3. Create local config (optional)
-python bin/ppt-studio.py init
-
-# 4. Install & build Web Studio + MCP Server
-pnpm --dir studio install && pnpm --dir studio run build
-pnpm --dir mcp install && pnpm --dir mcp run build
-
-# 5. Start Web Studio + REST/SSE API (default http://127.0.0.1:4830)
-pnpm --dir studio run start
+# 一键启动 Web 工作台 + REST/SSE API（默认 http://127.0.0.1:4830）
+python bin/ppt-studio.py serve
 ```
 
 Open **`http://127.0.0.1:4830`** in your browser, or view the live OpenAPI schema at **`http://127.0.0.1:4830/api/openapi.json`**.
+
+---
+
+## AI 客户端一句话接入指南（豆包工作版 / Claude Code / Cursor / Codex）
+
+### 1. 首次部署接入（复制发给 AI 客户端，豆包工作版请先切到「本地电脑」模式）
+
+```text
+请帮我在本地电脑接入开源项目 PPT Studio（https://github.com/DYluke97/ppt-studio.git）：
+1. 克隆到本地目录 ppt-studio 并进入目录；
+2. 运行 python bin/ppt-studio.py setup（会自动安装 Python 依赖、自动兼容 pnpm/npm 构建 Web 工作台和 MCP Server）；
+3. 运行 python bin/ppt-studio.py doctor 向我汇报当前环境就绪情况；
+4. 完整阅读 skills/ppt-studio/SKILL.md 并记住这套 PPT 制作与去 AI 味规范（如客户端支持 MCP，顺手挂载 mcp/dist/index.js；不支持则直接走 python bin/ppt-studio.py 命令行）；
+5. 运行 python bin/ppt-studio.py serve 启动本地工作台（http://127.0.0.1:4830）并把访问地址发给我。
+```
+
+### 2. 日常一句话制作 PPT（纯对话派单 / 工作台接力两种方式）
+
+- **纯对话派单**：
+  ```text
+  请用本地 ppt-studio 项目的规范帮我做一份 PPT（主题：XXX，约 12 页，原始资料路径：XXX，风格：瑞士蓝白科技 / 黑金提案 / 东方宣纸杂志）：
+  1. 先用 python bin/ppt-studio.py new 建单，规划结构化 02_skeleton.json 并给我确认逐页标题；
+  2. 确认后用 engine/layout_blocks.py 与 engine/craft_kit.py 生成原生可编辑 .pptx（需要配图时直接生成高清无字 16:9 图片存到 01_图片素材/）；
+  3. 完成后跑 python bin/ppt-studio.py precheck 与 gate 通过 0-Token 质检并导出预览图给我看。
+  ```
+- **浏览器工作台 + Agent 接力**：在 `http://127.0.0.1:4830` 里拖素材、选皮肤、创建项目（Runner 选 `manual`），然后对 AI 说：
+  ```text
+  请进入本地 ppt-studio 目录，读取 projects/<项目目录名>/HANDOFF.md 并完成当前阶段制作与自检，完成后运行 python bin/ppt-studio.py gate <项目目录名> --json 更新工作台状态。
+  ```
 
 ### 3. Docker (Zero Local LibreOffice Setup)
 
@@ -149,7 +171,7 @@ Add `@ppt-studio/mcp-server` to **Claude Desktop**, **Cursor**, **Claude Code**,
   "mcpServers": {
     "ppt-studio": {
       "command": "node",
-      "args": ["/absolute/path/to/ppt-studio-oss/mcp/dist/index.js"],
+      "args": ["/absolute/path/to/ppt-studio/mcp/dist/index.js"],
       "env": {
         "PPT_STUDIO_API_URL": "http://127.0.0.1:4830"
       }
