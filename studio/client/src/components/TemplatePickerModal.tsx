@@ -64,7 +64,7 @@ export const TemplatePickerModal: React.FC<TemplatePickerModalProps> = ({
   return (
     <div className="modal-backdrop modal-backdrop-top" onClick={onClose}>
       <div className="modal-card picker-modal-card" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
+        <div className="modal-header" style={{ flexShrink: 0 }}>
           <div>
             <span className="modal-title">选择参考模板 / 视觉风格</span>
             <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>
@@ -76,16 +76,7 @@ export const TemplatePickerModal: React.FC<TemplatePickerModalProps> = ({
           </button>
         </div>
 
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: 10,
-            marginBottom: 12,
-          }}
-        >
+        <div className="picker-toolbar">
           <div className="nav-tabs" style={{ flexWrap: 'wrap' }}>
             {(
               [
@@ -131,7 +122,28 @@ export const TemplatePickerModal: React.FC<TemplatePickerModalProps> = ({
           </div>
         </div>
 
-        <div className="picker-grid">
+        <div className="picker-scroll-body">
+          {filtered.length === 0 ? (
+            <div className="picker-empty">
+              <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                未找到匹配的模板或风格方案
+              </div>
+              <div style={{ fontSize: 12 }}>
+                尝试更换关键词（如：医疗 / AI / 国风 / 融资）或切换全部分类
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  setQuery('');
+                  setCategory('all');
+                }}
+              >
+                清空筛选条件
+              </button>
+            </div>
+          ) : (
+            <div className="picker-grid">
           {filtered.map((item) => {
             const isBound = item.id === selectedId;
             const preview = item.previewImages[0];
@@ -253,6 +265,8 @@ export const TemplatePickerModal: React.FC<TemplatePickerModalProps> = ({
               </div>
             );
           })}
+            </div>
+          )}
         </div>
       </div>
     </div>
