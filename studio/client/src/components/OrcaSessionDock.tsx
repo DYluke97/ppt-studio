@@ -95,19 +95,23 @@ function computeProgressMetrics(order: OrderDetail | null): {
       tabIdx: 2,
       code: '03',
       title: '页面骨架确认',
-      detail: skelCount > 0 ? `已规划 ${skelCount} 页${order.selectedSamplePages.length ? ` · 选样 ${order.selectedSamplePages.length} 页` : ''}` : '待生成页面骨架',
+      detail: skelCount > 0
+        ? `已规划 ${skelCount} 页${order.selectedSamplePages.length ? ` · 选样 ${order.selectedSamplePages.length} 页` : ''}`
+        : isDelivered
+          ? '已完成大纲与结构确认'
+          : '待生成页面骨架',
     },
     {
       tabIdx: 3,
       code: '04',
       title: '样稿制作确认',
-      detail: sampleCount > 0 ? `已出样稿预览 ${sampleCount} 页` : '待生成样稿预览',
+      detail: sampleCount > 0 ? `已出样稿预览 ${sampleCount} 页` : isDelivered ? '已完成风格定调' : '待生成样稿预览',
     },
     {
       tabIdx: 4,
       code: '05',
       title: '审核反馈修订',
-      detail: order.revisionRound > 0 ? `已完成 ${order.revisionRound} 轮修订` : '待审核或直通交付',
+      detail: order.revisionRound > 0 ? `已完成 ${order.revisionRound} 轮修订` : isDelivered ? '已审核通过' : '待审核或直通交付',
     },
     {
       tabIdx: 5,
