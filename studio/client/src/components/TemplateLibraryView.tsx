@@ -230,12 +230,20 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
             [
               ['all', `全部 (${templates.length})`],
               [
+                'curated_luxury',
+                `高定设计精选 (${templates.filter((t) => t.category === 'curated_luxury').length})`,
+              ],
+              [
+                'curated_motion',
+                `动效精品 (${templates.filter((t) => t.category === 'curated_motion').length})`,
+              ],
+              [
                 'custom_template',
                 `自定义母版 (${templates.filter((t) => t.category === 'custom_template').length})`,
               ],
-              ['style_preset', '8大高定商业皮肤'],
+              ['style_preset', '8大高定皮肤'],
               ['component_kit', '美学组件库'],
-              ['font_recipe', 'SIL OFL 字体配方'],
+              ['font_recipe', 'SIL OFL 字体'],
             ] as const
           ).map(([id, label]) => (
             <button

@@ -82,12 +82,20 @@ export const TemplatePickerModal: React.FC<TemplatePickerModalProps> = ({
               [
                 ['all', `全部 (${templates.length})`],
                 [
-                  'custom_template',
-                  `自定义母版 (${templates.filter((t) => t.category === 'custom_template').length})`,
+                  'curated_luxury',
+                  `高定设计 (${templates.filter((t) => t.category === 'curated_luxury').length})`,
                 ],
-                ['style_preset', '8大高定皮肤'],
+                [
+                  'curated_motion',
+                  `动效精品 (${templates.filter((t) => t.category === 'curated_motion').length})`,
+                ],
+                [
+                  'custom_template',
+                  `自定义 (${templates.filter((t) => t.category === 'custom_template').length})`,
+                ],
+                ['style_preset', '商业皮肤 (8)'],
                 ['component_kit', '美学组件'],
-                ['font_recipe', '开源字体配方'],
+                ['font_recipe', '字体配方'],
               ] as const
             ).map(([cat, label]) => (
               <button

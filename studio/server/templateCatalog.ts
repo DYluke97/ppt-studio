@@ -8,6 +8,300 @@ import type {
 } from '@shared/types';
 import { REPO_ROOT, TEMPLATES_ROOT } from './config';
 
+interface CuratedTemplateSpec {
+  filePrefix: string;
+  name: string;
+  subtitle: string;
+  summary: string;
+  industries: string[];
+  tones: string[];
+  tags: string[];
+  palette: string[];
+  slideCount: number;
+  morphCount?: number;
+  animCount?: number;
+  stylePresetId: string;
+  fontRecipeId: string;
+  aestheticPackId: string;
+}
+
+const CURATED_LUXURY_SPECS: CuratedTemplateSpec[] = [
+  {
+    filePrefix: '01_暗黑波纹_3D浮雕肌理极简黑白商业汇报',
+    name: '高定暗黑波纹 · 3D 浮雕肌理商业汇报',
+    subtitle: '3D 暗黑浮雕波纹 × 极简白几何叠压（26 页）',
+    summary: '高反差暗黑立体波纹封面搭配极简几何留白内页，适合集团复盘、战略汇报与建筑地产提案。',
+    industries: ['高管汇报', '企业年终', '战略复盘', '建筑地产'],
+    tones: ['暗黑浮雕', '极简黑白', '质感纹理'],
+    tags: ['暗黑', '波纹', '浮雕', '黑白', '质感', '极简', '高端', '商业汇报', '3D'],
+    palette: ['17191F', 'F6F7F9', '3A404D', 'B8BCC8'],
+    slideCount: 26,
+    animCount: 1255,
+    stylePresetId: 'obsidian_gold',
+    fontRecipeId: 'gov_dignified',
+    aestheticPackId: 'pack_swiss',
+  },
+  {
+    filePrefix: '02_孔雀鎏金_流体大理石纹理高定艺术提案',
+    name: '高定孔雀鎏金 · 流体大理石艺术提案',
+    subtitle: '孔雀青流体金脉石纹 × 精细双金框 × 竖排雅集（26 页）',
+    summary: '孔雀石青底纹与流金细线边框形成高定画册气质，适合奢品品牌、艺术展陈与文旅提案。',
+    industries: ['奢品品牌', '高端文化', '艺术展陈', '文旅地产'],
+    tones: ['孔雀青蓝', '流体鎏金', '典雅奢华'],
+    tags: ['鎏金', '大理石', '孔雀蓝', '流体', '轻奢', '艺术', '高端', '提案', '竖排'],
+    palette: ['1C4150', 'D9B166', '385D6E', 'F2E5C6'],
+    slideCount: 26,
+    animCount: 551,
+    stylePresetId: 'obsidian_gold',
+    fontRecipeId: 'oriental_editorial',
+    aestheticPackId: 'pack_editorial',
+  },
+  {
+    filePrefix: '03_暗夜黑金_六边形破框与中国地图商业计划书',
+    name: '高定暗夜黑金 · 六边形破框与中国地图 BP',
+    subtitle: '曜石黑金 × 六边形摄影破框 × 可编辑中国地图 + 4 原生图表（32 页）',
+    summary: '专为融资路演 BP 与区域招商打造，内置可编辑中国地图及 4 组原生 Excel 图表。',
+    industries: ['融资BP', '商业计划书', '招商合作', '区域市场', '金融投资'],
+    tones: ['曜石黑金', '香槟金', '沉稳权威'],
+    tags: ['黑金', '商业计划书', 'BP', '中国地图', '六边形', '破框', '招商', '原生图表'],
+    palette: ['141724', 'D9AE6D', '23283B', 'F4E7CE'],
+    slideCount: 32,
+    animCount: 945,
+    stylePresetId: 'obsidian_gold',
+    fontRecipeId: 'trend_launch',
+    aestheticPackId: 'pack_editorial',
+  },
+  {
+    filePrefix: '07_全息六边_微软级暗黑蓝紫元宇宙深度报告',
+    name: '高定全息六边 · 暗黑元宇宙行业研报',
+    subtitle: '六边形精密网格 × 6 组原生图表 × 巨型线框数字幕（35 页）',
+    summary: '35 页完整深度研报框架，内置 6 组原生可编辑数据图表，适合行业白皮书与科技峰会。',
+    industries: ['行业白皮书', '科技峰会', '深度研报', 'AI产业分析'],
+    tones: ['暗黑蓝紫', '六边形网格', '硬核研报'],
+    tags: ['元宇宙', '白皮书', '深度报告', '全息', '六边形', '暗黑科技', '原生图表'],
+    palette: ['0B0D1E', '7B3FE4', '2E8BFF', 'E2E8F0'],
+    slideCount: 35,
+    stylePresetId: 'consulting_mck',
+    fontRecipeId: 'hardtech_industrial',
+    aestheticPackId: 'pack_swiss',
+  },
+  {
+    filePrefix: '08_3D立方体_红橙等轴测空间科技架构汇报',
+    name: '高定 3D 立方体 · 等轴测空间科技架构',
+    subtitle: '悬浮 3D 等轴测红橙立方体 × 精密空间矢量架构（31 页）',
+    summary: '纯白画布配悬浮红橙等轴测几何空间，适合互联网产品架构、技术专项汇报与 SaaS 方案。',
+    industries: ['互联网产品', '技术架构', 'SaaS平台', '工业科技'],
+    tones: ['纯白空间', '红橙3D立方体', '等轴测透视'],
+    tags: ['3D', '立方体', '等轴测', '空间感', '科技', '白底', '互联网', '产品汇报'],
+    palette: ['FFFFFF', 'D94E28', 'F28A63', '26282E'],
+    slideCount: 31,
+    stylePresetId: 'consumer_warm',
+    fontRecipeId: 'hardtech_industrial',
+    aestheticPackId: 'pack_swiss',
+  },
+  {
+    filePrefix: '09_粒子流体_白底仿生机械AI人工智能方案',
+    name: '高定粒子流体 · 白底仿生 AI 人工智能',
+    subtitle: '亮白科技底 × 仿生机械破框 × 6 组原生图表（26 页）',
+    summary: '干净通透的亮白 AI 方案模板，兼顾仿生科技主视觉与 6 组原生可编辑图表页。',
+    industries: ['人工智能', '智能制造', '机器人', '科技方案', '高校科普'],
+    tones: ['纯白通透', '浅蓝科技', '仿生精密'],
+    tags: ['AI', '人工智能', '机器人', '白底', '点线粒子', '原生图表', '科技方案'],
+    palette: ['F7FAFC', '1E88E5', '38BDF8', '1E293B'],
+    slideCount: 26,
+    animCount: 1034,
+    stylePresetId: 'medical_clean',
+    fontRecipeId: 'hardtech_industrial',
+    aestheticPackId: 'pack_swiss',
+  },
+  {
+    filePrefix: '11_蓝黑斜切_欧美现代建筑杂志风商务汇报',
+    name: '高定蓝黑斜切 · 欧美现代杂志商务汇报',
+    subtitle: '钴蓝曜石黑斜切分割 × 全出血建筑摄影 × 5 原生图表（21 页）',
+    summary: '鲜明斜切构图配合全出血城市建筑摄影与 5 组原生数据图表，适合跨国商务与咨询简报。',
+    industries: ['跨国商务', '战略汇报', '城市规划', '咨询报告'],
+    tones: ['曜石黑', '现代钴蓝', '杂志斜切'],
+    tags: ['杂志风', '欧美', '斜切', '蓝黑', '城市建筑', '商务汇报', '原生图表'],
+    palette: ['0F141A', '1677FF', 'F7F8FA', '3B4452'],
+    slideCount: 21,
+    animCount: 357,
+    stylePresetId: 'consulting_mck',
+    fontRecipeId: 'gov_dignified',
+    aestheticPackId: 'pack_editorial',
+  },
+  {
+    filePrefix: '13_国潮山海_2026青绿仙鹤金框美学画卷',
+    name: '高定国潮山海 · 2026 青绿仙鹤金框画卷',
+    subtitle: '千里江山青绿国潮 × 双金拱框 × 手绘青松仙鹤（25 页）',
+    summary: '青绿山水色调融合双金拱窗构图，适合文旅宣传、国潮品牌与非遗文化汇报。',
+    industries: ['文旅宣传', '国潮品牌', '非遗文化', '茶饮文创'],
+    tones: ['千里江山青绿', '古铜金框', '工笔国潮'],
+    tags: ['国潮', '中国风', '千里江山', '青绿', '仙鹤', '金框', '文旅', '美学'],
+    palette: ['2D7A78', 'C89A4B', 'F4F0E4', '1D3A39'],
+    slideCount: 25,
+    animCount: 557,
+    stylePresetId: 'editorial_xuan',
+    fontRecipeId: 'oriental_editorial',
+    aestheticPackId: 'pack_oriental',
+  },
+  {
+    filePrefix: '15_墨染新中式_留白宣纸飞鸟金框雅集汇报',
+    name: '高定墨染新中式 · 宣纸流金雅集汇报',
+    subtitle: '流金水墨晕染 × 宣纸极简留白 × 竖排细线网格（21 页）',
+    summary: '极高留白的新中式宣纸水墨美学，兼顾东方意境与现代商业信息层级。',
+    industries: ['人文教育', '茶空间美学', '传统文化', '高端地产'],
+    tones: ['宣纸暖白', '流金水墨', '禅意留白'],
+    tags: ['新中式', '古风', '水墨', '宣纸', '流金', '留白', '国风', '雅集', '竖排'],
+    palette: ['F8F5EE', 'B5945B', '3E3A35', '9E332B'],
+    slideCount: 21,
+    stylePresetId: 'editorial_xuan',
+    fontRecipeId: 'oriental_editorial',
+    aestheticPackId: 'pack_oriental',
+  },
+];
+
+const CURATED_MOTION_SPECS: CuratedTemplateSpec[] = [
+  {
+    filePrefix: '03_Morph侧栏导航_五色动态标签切换提案',
+    name: 'Morph 侧栏导航 · 五色动态标签切换',
+    subtitle: '商业模式 / 多章节互动路演（10 处原生 Morph）',
+    summary: '利用原生 PowerPoint 平滑切换实现侧边五色标签章节动态跳转，零宏安全兼容。',
+    industries: ['商业路演', '互联网产品', '业务梳理', '部门汇报'],
+    tones: ['清晰浅底', '五色导航标签', '章节联动'],
+    tags: ['Morph', '侧栏导航', '标签切换', '多章节', '路演', '交互', '动效'],
+    palette: ['F6F6F4', '12161E', '0038A8', 'CC4B19'],
+    slideCount: 10,
+    morphCount: 10,
+    animCount: 0,
+    stylePresetId: 'swiss_precision',
+    fontRecipeId: 'gov_dignified',
+    aestheticPackId: 'pack_swiss',
+  },
+  {
+    filePrefix: '04_商务动效_大理石轻奢金极简汇报',
+    name: '商务动效 · 大理石轻奢金极简汇报',
+    subtitle: '高端商务 / 品牌汇报 / 386 项原生入场动效（26 页）',
+    summary: '浅暖白大理石纹理配合克制轻奢金与 386 项流畅入场动画，适合品牌提案与高端商务汇报。',
+    industries: ['高端商务', '地产文旅', '品牌提案', '奢品服务'],
+    tones: ['浅暖白石纹', '轻奢金', '克制商务'],
+    tags: ['轻奢金', '大理石', '商务汇报', '极简', '品牌提案', '动效'],
+    palette: ['F6F3EC', '1B1814', '9E721D', 'E4BC6E'],
+    slideCount: 26,
+    morphCount: 0,
+    animCount: 386,
+    stylePresetId: 'obsidian_gold',
+    fontRecipeId: 'oriental_editorial',
+    aestheticPackId: 'pack_editorial',
+  },
+  {
+    filePrefix: '06_商务动效_深炭灰活力橙融资商业计划书',
+    name: '商务动效 · 深炭灰活力橙融资 BP',
+    subtitle: '融资 BP / 商业计划 / 307 项原生动效（26 页）',
+    summary: '深炭灰与活力橙撞色结构，自带 307 项原生入场节奏，适合创业融资路演与新消费发布。',
+    industries: ['融资路演', '创业BP', '新消费', '高管汇报'],
+    tones: ['深炭灰', '活力橙', '创业动感'],
+    tags: ['融资', 'BP', '商业计划书', '创业', '活力橙', '路演', '动效'],
+    palette: ['211814', 'FBF7F1', 'CC4B19', 'F59262'],
+    slideCount: 26,
+    morphCount: 0,
+    animCount: 307,
+    stylePresetId: 'consumer_warm',
+    fontRecipeId: 'trend_launch',
+    aestheticPackId: 'pack_editorial',
+  },
+  {
+    filePrefix: '09_科技动效_2.5D等轴测微立体AI人工智能',
+    name: '科技动效 · 2.5D 等轴测微立体 AI',
+    subtitle: '互联网 SaaS / AI 解决方案 / 837 项高频动效（26 页）',
+    summary: '明亮清爽的 2.5D 微立体等轴测科技插画体系，附 837 项精细拆解动画，适合 AI 产品讲演。',
+    industries: ['人工智能', '互联网产品', 'SaaS平台', '技术架构'],
+    tones: ['明亮清爽', '2.5D微立体', '等轴测插画'],
+    tags: ['2.5D', '等轴测', 'AI', '人工智能', 'SaaS', '产品方案', '动效'],
+    palette: ['F4F8F9', '0C2B33', '1450A3', '4FD1C5'],
+    slideCount: 26,
+    morphCount: 0,
+    animCount: 837,
+    stylePresetId: 'medical_clean',
+    fontRecipeId: 'hardtech_industrial',
+    aestheticPackId: 'pack_swiss',
+  },
+  {
+    filePrefix: '11_国风动效_宣纸宋韵飞燕花枝诗意留白',
+    name: '国风动效 · 宣纸宋韵诗意留白',
+    subtitle: '传统文化 / 高校人文 / 256 项意境动效（20 页）',
+    summary: '温润宣纸底搭配宋韵花枝与克制飞燕动效，适合文化宣讲、教育课件与文创汇报。',
+    industries: ['传统文化', '人文教育', '美学宣讲', '茶饮文创'],
+    tones: ['宣纸暖白', '宋韵墨绿', '诗意留白'],
+    tags: ['国风', '宋韵', '宣纸', '诗意', '留白', '花枝', '人文', '动效'],
+    palette: ['F5F1E8', '162620', 'A83B2B', '6D9C7E'],
+    slideCount: 20,
+    morphCount: 0,
+    animCount: 256,
+    stylePresetId: 'editorial_xuan',
+    fontRecipeId: 'oriental_editorial',
+    aestheticPackId: 'pack_oriental',
+  },
+  {
+    filePrefix: '14_创意动效_立体剪纸夜海灯塔光束故事模板',
+    name: '创意动效 · 立体剪纸夜海灯塔故事',
+    subtitle: '品牌故事 / 公益宣讲 / 纸艺层次与光束讲述（26 页）',
+    summary: '夜海深蓝纸艺剪纸景深搭配暖黄灯塔光束，适合品牌故事、公益项目与主题演讲。',
+    industries: ['品牌故事', '公益教育', '社区传播', '演讲分享'],
+    tones: ['夜海深蓝', '暖黄光束', '叙事温暖'],
+    tags: ['灯塔', '夜海', '立体剪纸', '品牌故事', '公益', '教育', '动效'],
+    palette: ['13243C', 'F8F7F4', 'E4BC6E', '1E4D8C'],
+    slideCount: 26,
+    morphCount: 0,
+    animCount: 7,
+    stylePresetId: 'academic_navy',
+    fontRecipeId: 'oriental_editorial',
+    aestheticPackId: 'pack_oriental',
+  },
+];
+
+function loadCuratedPack(
+  subdir: string,
+  specs: CuratedTemplateSpec[],
+  category: 'curated_luxury' | 'curated_motion',
+  categoryLabel: string,
+): TemplateCatalogItem[] {
+  const dir = path.join(TEMPLATES_ROOT, subdir);
+  if (!fs.existsSync(dir)) return [];
+  const items: TemplateCatalogItem[] = [];
+
+  for (const spec of specs) {
+    const pptxPath = path.join(dir, `${spec.filePrefix}.pptx`);
+    if (!fs.existsSync(pptxPath)) continue;
+    const previewPath = path.join(dir, 'previews', `${spec.filePrefix}_预览.jpg`);
+    const previewImages = fs.existsSync(previewPath) ? [previewPath] : [];
+    const hasMotion = category === 'curated_motion' || Boolean((spec.morphCount || 0) > 0 || (spec.animCount || 0) > 0);
+
+    items.push({
+      id: `${category}:${spec.filePrefix}`,
+      name: spec.name,
+      category,
+      categoryLabel,
+      subtitle: spec.subtitle,
+      summary: spec.summary,
+      industries: spec.industries,
+      tones: spec.tones,
+      tags: spec.tags,
+      palette: spec.palette,
+      hasMotion,
+      morphCount: spec.morphCount,
+      animCount: spec.animCount,
+      slideCount: spec.slideCount,
+      sourcePath: dir,
+      pptxPath,
+      previewImages,
+      recommendedStyleId: spec.stylePresetId,
+      recommendedFontRecipeId: spec.fontRecipeId,
+      recommendedAestheticPackId: spec.aestheticPackId,
+    });
+  }
+  return items;
+}
+
 function collectPreviewImagesInDir(dir: string): string[] {
   if (!fs.existsSync(dir)) return [];
   const imgs: string[] = [];
@@ -25,10 +319,12 @@ function collectPreviewImagesInDir(dir: string): string[] {
 function scanUserDropInTemplates(): TemplateCatalogItem[] {
   if (!fs.existsSync(TEMPLATES_ROOT)) return [];
   const items: TemplateCatalogItem[] = [];
+  const reservedDirs = new Set(['curated_luxury', 'curated_motion']);
 
   const walk = (dir: string, depth: number) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       if (entry.name.startsWith('.') || entry.name.startsWith('~$')) continue;
+      if (depth === 0 && entry.isDirectory() && reservedDirs.has(entry.name)) continue;
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
         if (depth < 2) walk(full, depth + 1);
@@ -155,7 +451,7 @@ const BUILTIN_STYLE_PRESETS: TemplateCatalogItem[] = [
     sourcePath: path.join(REPO_ROOT, 'engine', 'layout_blocks.py'),
     previewImages: [],
     recommendedStyleId: 'academic_navy',
-    recommendedFontRecipeId: 'academic_serif',
+    recommendedFontRecipeId: 'gov_dignified',
     recommendedAestheticPackId: 'pack_editorial',
   },
   {
@@ -203,13 +499,13 @@ const BUILTIN_STYLE_PRESETS: TemplateCatalogItem[] = [
     summary: '适合管理咨询、区域增长计划、季度经营复盘、董事会汇报与企业转型路线图。',
     industries: ['管理咨询', '企业汇报', '经营复盘', '区域增长', '销售', 'B2B'],
     tones: ['干练', '结论先行', '商业', '权威'],
-    tags: ['咨询', '麦肯锡', '经营分析', '区域汇报', '蓝灰', '商业'],
+    tags: ['咨询', '经营分析', '区域汇报', '蓝灰', '商业'],
     palette: ['#FFFFFF', '#111827', '#003A70', '#0072CE'],
     hasMotion: false,
     sourcePath: path.join(REPO_ROOT, 'engine', 'layout_blocks.py'),
     previewImages: [],
     recommendedStyleId: 'consulting_mck',
-    recommendedFontRecipeId: 'consulting_clean',
+    recommendedFontRecipeId: 'gov_dignified',
     recommendedAestheticPackId: 'pack_swiss',
   },
 ];
@@ -355,6 +651,8 @@ const BUILTIN_FONT_RECIPES: TemplateCatalogItem[] = [
 
 export function buildTemplateCatalog(): TemplateCatalogItem[] {
   return [
+    ...loadCuratedPack('curated_luxury', CURATED_LUXURY_SPECS, 'curated_luxury', '高定设计精选'),
+    ...loadCuratedPack('curated_motion', CURATED_MOTION_SPECS, 'curated_motion', '动效精品精选'),
     ...scanUserDropInTemplates(),
     ...BUILTIN_STYLE_PRESETS,
     ...BUILTIN_COMPONENT_KITS,
@@ -363,16 +661,17 @@ export function buildTemplateCatalog(): TemplateCatalogItem[] {
 }
 
 const SYNONYM_MAP: Record<string, string[]> = {
-  ai: ['科技', '软件', '数据', '瑞士', '蓝白', '极简'],
-  科技: ['ai', '软件', '数据', '蓝白', '精密', '瑞士'],
-  国风: ['东方', '宣纸', '文化', '水墨', '新中式', '闲章'],
+  ai: ['科技', '软件', '数据', '瑞士', '蓝白', '极简', '人工智能'],
+  科技: ['ai', '软件', '数据', '蓝白', '精密', '瑞士', '3d', '全息'],
+  国风: ['东方', '宣纸', '文化', '水墨', '新中式', '闲章', '宋韵', '国潮'],
   文化: ['国风', '东方', '文旅', '教育', '杂志'],
   政务: ['党建', '红金', '国企', '庄重', '汇报'],
-  融资: ['bp', '路演', '黑金', '商业', '高端'],
+  融资: ['bp', '路演', '黑金', '商业', '高端', '商业计划书'],
   商业: ['咨询', '汇报', '增长', '战略', 'b2b'],
   医疗: ['医药', '健康', '医院', '生物'],
   消费: ['零售', '品牌', '营销', '暖色', '年轻'],
   高校: ['学术', '科研', '答辩', '论文', '教育'],
+  动效: ['morph', '平滑切换', '动画', '交互'],
 };
 
 export function matchTemplatesByNL(query: string): TemplateMatchResult {
@@ -425,9 +724,9 @@ export function matchTemplatesByNL(query: string): TemplateMatchResult {
         }
       }
       if (!cleanQuery) {
-        score = item.category === 'style_preset' ? 5 : 2;
+        score = item.category === 'curated_luxury' ? 6 : item.category === 'curated_motion' ? 5 : 3;
       }
-      const matchPercent = Math.min(99, Math.max(15, Math.round(score * 8)));
+      const matchPercent = Math.min(99, Math.max(15, Math.round(score * 7)));
       return {
         item,
         score,
@@ -441,7 +740,12 @@ export function matchTemplatesByNL(query: string): TemplateMatchResult {
   const stylePreset =
     matches.find((m) => m.item.category === 'style_preset')?.item || BUILTIN_STYLE_PRESETS[0];
   const primaryTemplate =
-    matches.find((m) => m.item.category === 'custom_template')?.item || stylePreset;
+    matches.find(
+      (m) =>
+        m.item.category === 'curated_luxury' ||
+        m.item.category === 'curated_motion' ||
+        m.item.category === 'custom_template',
+    )?.item || stylePreset;
   const fontRecipe =
     matches.find((m) => m.item.category === 'font_recipe')?.item || BUILTIN_FONT_RECIPES[0];
   const aestheticPack =
@@ -467,7 +771,7 @@ export function matchTemplatesByNL(query: string): TemplateMatchResult {
   return {
     query: cleanQuery,
     expandedKeywords,
-    matches: matches.slice(0, 12),
+    matches: matches.slice(0, 18),
     recommendedCombo: {
       primaryTemplate,
       stylePreset,

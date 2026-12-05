@@ -134,6 +134,8 @@ export const STUDIO_EFFORT_OPTIONS = [
 ] as const;
 
 export type TemplateCategory =
+  | 'curated_luxury'
+  | 'curated_motion'
   | 'custom_template'
   | 'style_preset'
   | 'component_kit'

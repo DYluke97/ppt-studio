@@ -87,10 +87,15 @@ def run_audit() -> int:
         rel = p.relative_to(REPO_ROOT).as_posix()
         ext = p.suffix.lower()
 
-        # Check binary PPTX policy: only synthetic demo decks under projects/demo-* allowed
+        # Check binary PPTX policy: synthetic demos + bundled curated starter packs allowed
         if ext in {".pptx", ".potx"}:
-            if not rel.startswith("projects/demo-"):
-                violations.append(f"[BINARY_POLICY] Unexpected PPTX/POTX outside projects/demo-*: {rel}")
+            allowed_prefixes = (
+                "projects/demo-",
+                "templates/curated_luxury/",
+                "templates/curated_motion/",
+            )
+            if not rel.startswith(allowed_prefixes):
+                violations.append(f"[BINARY_POLICY] Unexpected PPTX/POTX outside allowed dirs: {rel}")
             continue
 
         if ext not in TEXT_EXTS and p.name not in {"Dockerfile", "LICENSE", ".gitignore"}:

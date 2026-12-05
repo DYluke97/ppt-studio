@@ -1,7 +1,10 @@
-# Drop-In Custom PPT Templates
+# Curated & Custom PPTX Templates (`templates/`)
 
-Place your own `.pptx` or `.potx` templates (or subfolders containing `.pptx` + preview `.png`/`.jpg` files) inside this directory.
+PPT Studio automatically discovers and indexes `.pptx` / `.potx` files placed inside this directory.
 
-PPT Studio automatically scans `templates/` at startup and makes every custom template searchable, previewable, and bindable in the Web Workbench, CLI (`ppt-studio templates`), HTTP API (`GET /api/templates`), and MCP Server (`ppt_match_templates`).
+## Bundled Curated Starter Pack (15 Flagship Templates)
 
-> **License note**: Third-party commercial templates are intentionally excluded from the open-source repository. Built-in code presets (`8` commercial anti-AI skins, `15` native layout blocks, `12` editorial motifs, and open-source SIL OFL font recipes) work out of the box with zero external templates required.
+- **`curated_luxury/` (9 templates)**: High-craft static & complex geometric decks spanning 3D dark sculptural relief, obsidian gold BP with editable China map, holographic whitepaper, 3D isometric architecture, clean white AI hardware, European diagonal editorial, 2026 Qinglü guochao, and Neo-Chinese ink minimalism.
+- **`curated_motion/` (6 templates)**: Native PowerPoint Morph & animation showcase decks covering 10-slide Morph tab navigation, marble light-luxury business, warm charcoal/orange startup BP, 2.5D isometric AI, Song-dynasty poetic xuan-paper, and layered paper-cut storytelling.
+
+> **Note**: All bundled templates contain generic placeholder content only (zero private client data). Feel free to add your own corporate `.pptx` / `.potx` masters directly into `templates/` — they will appear automatically under **自定义母版** in the Web Studio and `/api/templates`.
