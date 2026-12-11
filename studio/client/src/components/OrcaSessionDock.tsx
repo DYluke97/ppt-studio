@@ -64,7 +64,7 @@ function computeProgressMetrics(order: OrderDetail | null): {
     S1B_WAIT_SKELETON_APPROVAL: { stepIdx: 2, pct: 42 },
     S2_P1P2_SAMPLE: { stepIdx: 3, pct: 55 },
     S3_WAIT_P1P2_APPROVAL: { stepIdx: 3, pct: 68 },
-    S4_FULL_DECK: { stepIdx: 5, pct: 80 },
+    S4_FULL_DECK: { stepIdx: 4, pct: 80 },
     S5_WAIT_CLIENT_FEEDBACK: { stepIdx: 4, pct: 88 },
     S6_CLIENT_REVISION: { stepIdx: 4, pct: 92 },
     S7_DELIVERED: { stepIdx: 6, pct: 100 },

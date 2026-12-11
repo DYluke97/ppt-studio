@@ -6,6 +6,7 @@ import {
   Copy,
   Cpu,
   ExternalLink,
+  Eye,
   FileText,
   FolderOpen,
   FolderSearch,
@@ -15,6 +16,7 @@ import {
   MessageSquarePlus,
   Play,
   RefreshCw,
+  Rows3,
   Save,
   ShieldCheck,
   Trash2,
@@ -66,10 +68,14 @@ function formatSize(bytes: number): string {
 }
 
 function defaultTabForOrder(order: OrderDetail): WorkspaceTab {
-  if (order.source === 'archive' || order.stage === 'S7_DELIVERED' || order.stage === 'S4_FULL_DECK') {
+  if (order.source === 'archive' || order.stage === 'S7_DELIVERED') {
     return 5;
   }
-  if (order.stage === 'S5_WAIT_CLIENT_FEEDBACK' || order.stage === 'S6_CLIENT_REVISION') {
+  if (
+    order.stage === 'S4_FULL_DECK' ||
+    order.stage === 'S5_WAIT_CLIENT_FEEDBACK' ||
+    order.stage === 'S6_CLIENT_REVISION'
+  ) {
     return 4;
   }
   if (order.stage === 'S2_P1P2_SAMPLE' || order.stage === 'S3_WAIT_P1P2_APPROVAL') {
@@ -88,8 +94,8 @@ function stageStepIndex(stage: string): number {
   if (stage === 'S1_INTAKE_OUTLINE') return 0;
   if (stage === 'S1B_WAIT_SKELETON_APPROVAL') return 2;
   if (stage === 'S2_P1P2_SAMPLE' || stage === 'S3_WAIT_P1P2_APPROVAL') return 3;
-  if (stage === 'S5_WAIT_CLIENT_FEEDBACK' || stage === 'S6_CLIENT_REVISION') return 4;
-  if (stage === 'S4_FULL_DECK' || stage === 'S7_DELIVERED') return 5;
+  if (stage === 'S4_FULL_DECK' || stage === 'S5_WAIT_CLIENT_FEEDBACK' || stage === 'S6_CLIENT_REVISION') return 4;
+  if (stage === 'S7_DELIVERED') return 5;
   return 0;
 }
 
@@ -107,8 +113,11 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
 }) => {
   const rawInputRef = useRef<HTMLInputElement>(null);
   const revInputRef = useRef<HTMLInputElement>(null);
+  const revTextareaRef = useRef<HTMLTextAreaElement>(null);
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>(0);
+  const [reviewGalleryMode, setReviewGalleryMode] = useState<'grid' | 'strip'>('grid');
+  const [reviewSource, setReviewSource] = useState<'latest' | 'base'>('latest');
   const [assetFilter, setAssetFilter] = useState<'all' | 'raw' | 'assets'>('all');
   const [briefDraft, setBriefDraft] = useState('');
   const [styleLockDraft, setStyleLockDraft] = useState('');
@@ -138,6 +147,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
     setRevisionText('');
     setRevFiles([]);
     setIsHandEdited(false);
+    setReviewSource('latest');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [order?.slug]);
 
@@ -380,6 +390,9 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
   );
 
   const latestRevWithFiles = order.revisions.find((r) => r.files.length > 0);
+  const hasSeparateRevPreviews =
+    Boolean(latestRevWithFiles && latestRevWithFiles.previewImages.length > 0) &&
+    order.fullPreviewImages.length > 0;
   const finalFiles =
     latestRevWithFiles && latestRevWithFiles.files.some((f) => f.isPptx)
       ? latestRevWithFiles.files
@@ -388,6 +401,16 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
     latestRevWithFiles && latestRevWithFiles.previewImages.length > 0
       ? latestRevWithFiles.previewImages
       : order.fullPreviewImages;
+  const activeReviewImages =
+    reviewSource === 'base' && order.fullPreviewImages.length > 0
+      ? order.fullPreviewImages
+      : finalPreviewImages;
+  const activeReviewLabel =
+    reviewSource === 'base' && hasSeparateRevPreviews
+      ? `初版全本（03_成稿 · ${order.fullPreviewImages.length} 页）`
+      : latestRevWithFiles && latestRevWithFiles.previewImages.length > 0
+        ? `第 ${latestRevWithFiles.round} 轮最新修改稿（${latestRevWithFiles.previewImages.length} 页）`
+        : `当前待审全本（${finalPreviewImages.length} 页）`;
 
   const samplePptx = order.sampleFiles.find((f) => f.isPptx);
   const finalPptx = finalFiles.find((f) => f.isPptx);
@@ -431,13 +454,24 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
     {
       idx: 4,
       label: '审核提意见',
-      countText: order.revisionRound > 0 ? `第${order.revisionRound}轮` : undefined,
+      countText:
+        order.revisionRound > 0 && finalPreviewImages.length > 0
+          ? `第${order.revisionRound}轮 · ${finalPreviewImages.length}页`
+          : finalPreviewImages.length > 0
+            ? `${finalPreviewImages.length}页`
+            : order.revisionRound > 0
+              ? `第${order.revisionRound}轮`
+              : undefined,
     },
     {
       idx: 5,
       label: '最终成稿',
       countText:
-        finalPreviewImages.length > 0 ? `${finalPreviewImages.length}页` : undefined,
+        (isDelivered || isReadOnlyArchive) && finalPreviewImages.length > 0
+          ? `${finalPreviewImages.length}页`
+          : !isDelivered && !isReadOnlyArchive
+            ? '待归档'
+            : undefined,
     },
   ];
 
@@ -1314,31 +1348,44 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
           </section>
         ) : null}
 
-        {/* TAB 4: 审核提意见 */}
+        {/* TAB 4: 审核提意见（统一承载待审全本与历轮修改稿的高清预览 + 标注修改） */}
         {activeTab === 4 ? (
           <section className="studio-section">
             <div className="section-header">
               <div>
                 <div className="section-title">
-                  <MessageSquarePlus size={15} style={{ color: 'var(--accent-terracotta)' }} />
-                  审核提修改意见对话框
+                  <MessageSquarePlus size={15} style={{ color: 'var(--accent-ikb)' }} />
+                  全本审核与修改意见
                 </div>
                 <div className="section-sub">
-                  点击任意页面缩略图可自动在框里插入「【第 X 页】」位置标签，所有意见自动记入「04_修改记录/」
+                  点击任意页面高清放大查看，点击「+ 标注」自动在意见框插入【第 X 页】标签；审核满意归档后再正式锁定至「最终成稿」
                 </div>
               </div>
 
               {!isReadOnlyArchive ? (
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={() => setActiveTab(5)}
-                  >
-                    去最终成稿
-                  </button>
+                  {!isDelivered && !isWindowWorking && (order.stage === 'S4_FULL_DECK' || order.stage === 'S6_CLIENT_REVISION') ? (
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={busyAction === 'gate'}
+                      onClick={handleGate}
+                    >
+                      <ShieldCheck size={13} />
+                      {busyAction === 'gate' ? '检查中...' : '质量自动检查'}
+                    </button>
+                  ) : null}
                   {isDelivered ? (
-                    <span className="badge badge-done">✓ 已满意结单</span>
+                    <>
+                      <span className="badge badge-done">✓ 已满意归档</span>
+                      <button
+                        type="button"
+                        className="btn btn-gold"
+                        onClick={() => setActiveTab(5)}
+                      >
+                        查看归档成稿
+                      </button>
+                    </>
                   ) : (
                     <button
                       type="button"
@@ -1348,60 +1395,232 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                     >
                       <CheckCircle2 size={13} />
                       {isWindowWorking
-                        ? '窗口修改中...'
+                        ? '修改进行中...'
                         : busyAction === 'deliver'
-                          ? '正在结单归档...'
-                          : '审核满意 · 结单归档'}
+                          ? '正在归档...'
+                          : '审核满意 · 确认归档'}
                     </button>
                   )}
                 </div>
               ) : null}
             </div>
 
-            {finalPreviewImages.length > 0 ? (
-              <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 8, marginBottom: 12 }}>
-                {finalPreviewImages.map((img, i) => (
-                  <div
-                    key={img.absPath}
-                    style={{
-                      width: 132,
-                      flexShrink: 0,
-                      border: '1px solid var(--border-hairline)',
-                      borderRadius: 3,
-                      overflow: 'hidden',
-                      cursor: 'pointer',
-                      background: 'var(--bg-canvas)',
-                    }}
-                    title={`点击插入【第 ${i + 1} 页】`}
-                    onClick={() => {
-                      const tag = `【第 ${i + 1} 页】`;
-                      setRevisionText((prev) => (prev ? `${prev}\n${tag} ` : `${tag} `));
-                    }}
-                  >
-                    <img
-                      src={mediaUrl(img.absPath)}
-                      alt={`第 ${i + 1} 页`}
-                      style={{ width: '100%', aspectRatio: '16/9', objectFit: 'cover', display: 'block' }}
-                    />
-                    <div
-                      style={{
-                        fontSize: 11,
-                        padding: '4px 6px',
-                        color: 'var(--text-secondary)',
-                        textAlign: 'center',
-                      }}
-                    >
-                      + 点此标注 第 {i + 1} 页
+            {!isDelivered && (isWindowWorking || order.stage === 'S4_FULL_DECK') ? (
+              <div className="wip-stage-box">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  {isWindowWorking ? <span className="pulse-dot" /> : null}
+                  <div>
+                    <div style={{ fontWeight: 600, fontSize: 13.5, color: 'var(--ink-warn)' }}>
+                      {isWindowWorking
+                        ? order.stage === 'S6_CLIENT_REVISION'
+                          ? `第 ${order.revisionRound} 轮修改正在执行与重新导出预览...`
+                          : '全本成稿正在制作与逐页自检中...'
+                        : '当前处于「制作全本成稿中」（等待质量检查过审）'}
+                    </div>
+                    <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 3 }}>
+                      {isWindowWorking
+                        ? '完成后页面将自动同步最新 144 DPI 预览图，期间暂勿重复发起修改。'
+                        : '若全本已完成渲染，可点击右上角「质量自动检查」刷新状态，或直接放大下方预览检查。'}
                     </div>
                   </div>
-                ))}
+                </div>
               </div>
             ) : null}
+
+            {activeReviewImages.length > 0 ? (
+              <div style={{ marginBottom: 16 }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: 8,
+                    marginBottom: 10,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
+                      {activeReviewLabel}
+                    </span>
+                    {hasSeparateRevPreviews ? (
+                      <div className="nav-tabs" style={{ padding: 2 }}>
+                        <button
+                          type="button"
+                          className={`nav-tab ${reviewSource === 'latest' ? 'active' : ''}`}
+                          style={{ padding: '3px 9px', fontSize: 11 }}
+                          onClick={() => setReviewSource('latest')}
+                        >
+                          第 {latestRevWithFiles!.round} 轮修改稿 ({latestRevWithFiles!.previewImages.length}页)
+                        </button>
+                        <button
+                          type="button"
+                          className={`nav-tab ${reviewSource === 'base' ? 'active' : ''}`}
+                          style={{ padding: '3px 9px', fontSize: 11 }}
+                          onClick={() => setReviewSource('base')}
+                        >
+                          初版全本 ({order.fullPreviewImages.length}页)
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    {finalPptx ? (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-gold"
+                        onClick={() => openLocal(finalPptx.absPath, 'onlyoffice', finalPptx.name)}
+                      >
+                        <ExternalLink size={11} />
+                        本地打开当前稿
+                      </button>
+                    ) : null}
+                    <div className="nav-tabs" style={{ padding: 2 }}>
+                      <button
+                        type="button"
+                        className={`nav-tab ${reviewGalleryMode === 'grid' ? 'active' : ''}`}
+                        style={{ padding: '3px 8px', fontSize: 11 }}
+                        onClick={() => setReviewGalleryMode('grid')}
+                      >
+                        <LayoutGrid size={12} />
+                        大图网格
+                      </button>
+                      <button
+                        type="button"
+                        className={`nav-tab ${reviewGalleryMode === 'strip' ? 'active' : ''}`}
+                        style={{ padding: '3px 8px', fontSize: 11 }}
+                        onClick={() => setReviewGalleryMode('strip')}
+                      >
+                        <Rows3 size={12} />
+                        紧凑单行
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {reviewGalleryMode === 'grid' ? (
+                  <div className="slide-gallery">
+                    {activeReviewImages.map((img, i) => (
+                      <div
+                        key={img.absPath}
+                        className="slide-thumb-card"
+                        onClick={() => openSlidesLightbox(activeReviewImages, i, finalPptx, '待审第')}
+                        title={`点击全屏放大查看第 ${i + 1} 页`}
+                      >
+                        <img
+                          className="slide-thumb-img"
+                          src={mediaUrl(img.absPath)}
+                          alt={`第 ${i + 1} 页`}
+                          loading="lazy"
+                        />
+                        <div className="slide-thumb-footer">
+                          <span>第 {i + 1} 页</span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              style={{ height: 22, padding: '0 7px', fontSize: 10.5 }}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openSlidesLightbox(activeReviewImages, i, finalPptx, '待审第');
+                              }}
+                            >
+                              <Eye size={11} />
+                              放大
+                            </button>
+                            {!isReadOnlyArchive ? (
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-gold"
+                                style={{ height: 22, padding: '0 7px', fontSize: 10.5 }}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  const tag = `【第 ${i + 1} 页】`;
+                                  setRevisionText((prev) => (prev ? `${prev}\n${tag} ` : `${tag} `));
+                                  setTimeout(() => revTextareaRef.current?.focus(), 0);
+                                }}
+                              >
+                                + 标注
+                              </button>
+                            ) : null}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', gap: 10, overflowX: 'auto', padding: '10px 12px', background: 'var(--bg-stage)', border: '1px solid var(--border-hairline)', borderRadius: 6 }}>
+                    {activeReviewImages.map((img, i) => (
+                      <div
+                        key={img.absPath}
+                        className="slide-thumb-card"
+                        style={{ width: 176, flexShrink: 0 }}
+                        onClick={() => openSlidesLightbox(activeReviewImages, i, finalPptx, '待审第')}
+                        title={`点击全屏放大查看第 ${i + 1} 页`}
+                      >
+                        <img
+                          src={mediaUrl(img.absPath)}
+                          alt={`第 ${i + 1} 页`}
+                          className="slide-thumb-img"
+                          loading="lazy"
+                        />
+                        <div className="slide-thumb-footer" style={{ padding: '5px 7px' }}>
+                          <span>第 {i + 1} 页</span>
+                          {!isReadOnlyArchive ? (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-gold"
+                              style={{ height: 20, padding: '0 6px', fontSize: 10.5 }}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const tag = `【第 ${i + 1} 页】`;
+                                setRevisionText((prev) => (prev ? `${prev}\n${tag} ` : `${tag} `));
+                                setTimeout(() => revTextareaRef.current?.focus(), 0);
+                              }}
+                            >
+                              + 标注
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : order.fullOverviewImage ? (
+              <div
+                className="overview-banner"
+                style={{ marginBottom: 14 }}
+                onClick={() =>
+                  onOpenLightbox(
+                    [
+                      {
+                        title: `${order.topic} · 全本待审总览图`,
+                        imagePath: order.fullOverviewImage!.absPath,
+                        openPath: finalPptx?.absPath,
+                      },
+                    ],
+                    0,
+                  )
+                }
+              >
+                <img src={mediaUrl(order.fullOverviewImage.absPath)} alt="全本待审总览图" />
+              </div>
+            ) : (
+              <div
+                className="sub-card"
+                style={{ marginBottom: 14, textAlign: 'center', color: 'var(--text-muted)', fontSize: 12.5, padding: 20 }}
+              >
+                暂未产出可预览的全本图片。请先在「样稿与确认」通过样稿并启动全本制作。
+              </div>
+            )}
 
             {!isReadOnlyArchive ? (
               <>
               <div className="sub-card" style={{ marginBottom: 14 }}>
                 <textarea
+                  ref={revTextareaRef}
                   className="field-textarea"
                   style={{ minHeight: 150, marginBottom: 10 }}
                   value={revisionText}
@@ -1619,131 +1838,82 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
           </section>
         ) : null}
 
-        {/* TAB 5: 最终成稿 */}
+        {/* TAB 5: 最终成稿（仅在审核满意归档后正式加载展示） */}
         {activeTab === 5 ? (
           <section className="studio-section">
             <div className="section-header">
               <div>
                 <div className="section-title">
-                  <ShieldCheck size={15} style={{ color: 'var(--accent-gold)' }} />
-                  最终成稿输出区
+                  <ShieldCheck size={15} style={{ color: 'var(--accent-ikb)' }} />
+                  最终成稿归档区
                 </div>
                 <div className="section-sub">
-                  查看「03_成稿/」（或最新修改成稿）逐页高清效果，一键用 ONLYOFFICE 打开微调或归档备份
+                  {isDelivered || isReadOnlyArchive
+                    ? '已审核满意并正式锁定的交付成品，支持高清查看、本地打开或下载归档'
+                    : '审核满意并完成归档后，最终交付成品将正式锁定并加载展示于此'}
                 </div>
               </div>
 
-              {!isReadOnlyArchive ? (
+              {!isReadOnlyArchive && isDelivered ? (
                 <div style={{ display: 'flex', gap: 8 }}>
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={busyAction === 'gate' || isWindowWorking}
-                    onClick={handleGate}
-                  >
-                    <ShieldCheck size={13} />
-                    {busyAction === 'gate' ? '检查中...' : '质量自动检查'}
-                  </button>
                   <button
                     type="button"
                     className="btn btn-success"
                     disabled={busyAction === 'deliver' || isWindowWorking}
-                    title="标记为已交付归档（S7_DELIVERED）"
+                    title="重新同步归档状态（S7_DELIVERED）"
                     onClick={handleDeliver}
                   >
                     <CloudUpload size={13} />
-                    {isDelivered
-                      ? busyAction === 'deliver'
-                        ? '同步归档中...'
-                        : '已归档 · 重新同步'
-                      : isWindowWorking
-                        ? '制作中...'
-                        : busyAction === 'deliver'
-                          ? '归档中...'
-                          : '确认交付归档'}
+                    {busyAction === 'deliver' ? '同步归档中...' : '已归档 · 重新同步'}
                   </button>
                 </div>
               ) : null}
             </div>
 
-            {!fullReadyForReview ? (
-              <>
-                <div className="wip-stage-box">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    {isWindowWorking ? <span className="pulse-dot" /> : null}
-                    <div>
-                      <div style={{ fontWeight: 600, fontSize: 13.5, color: 'var(--ink-warn)' }}>
-                        {isWindowWorking
-                          ? '全本成稿正在制作与逐页自检中...'
-                          : '当前处于「制作全本成稿中」（等待质检过审解锁最终成稿）'}
-                      </div>
-                      <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 3 }}>
-                        {isWindowWorking
-                          ? 'AI 正在构建全部页面、导出 144 DPI 预览并执行去 AI 质量审计，完成后将自动展示最终成稿。'
-                          : '若全本已完成渲染与检查，可点击右侧按钮运行质量自动检查并解锁最终成稿。'}
-                      </div>
-                    </div>
-                  </div>
-                  {!isWindowWorking ? (
+            {!isDelivered && !isReadOnlyArchive ? (
+              <div
+                className="sub-card"
+                style={{
+                  padding: '36px 24px',
+                  textAlign: 'center',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: 12,
+                }}
+              >
+                <span className="badge badge-review">尚未归档锁定 · 当前阶段：{order.stageLabel}</span>
+                <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>
+                  初稿预览与修订调整请统一在「05 审核提意见」进行
+                </div>
+                <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', maxWidth: 520, lineHeight: 1.7 }}>
+                  为避免审核期间重复加载图片与版本混淆，「最终成稿」页签在审核满意归档前不预加载草稿图。你可以在「审核提意见」中高清放大检查、标注修改；确认满意并归档后，最终成品将自动锁定展示于此。
+                </div>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 6 }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => setActiveTab(4)}
+                  >
+                    前往「05 审核提意见」预览与修改
+                  </button>
+                  {finalFiles.length > 0 ? (
                     <button
                       type="button"
-                      className="btn btn-sm btn-gold"
-                      disabled={busyAction === 'gate'}
-                      onClick={handleGate}
+                      className="btn btn-success"
+                      disabled={busyAction === 'deliver' || isWindowWorking}
+                      onClick={handleDeliver}
                     >
-                      <ShieldCheck size={12} />
-                      {busyAction === 'gate' ? '检查中...' : '执行质量检查并解锁最终成稿'}
+                      <CloudUpload size={14} />
+                      {isWindowWorking
+                        ? '修改进行中...'
+                        : busyAction === 'deliver'
+                          ? '正在归档...'
+                          : '已满意 · 确认交付归档'}
                     </button>
                   ) : null}
                 </div>
-
-                {order.fullOverviewImage || finalPreviewImages.length > 0 ? (
-                  <details className="sub-card" style={{ marginBottom: 14 }}>
-                    <summary style={{ cursor: 'pointer', fontSize: 12, color: 'var(--text-secondary)', fontWeight: 600 }}>
-                      查看制作中的中间草图（尚未过审，共 {finalPreviewImages.length} 页）
-                    </summary>
-                    <div style={{ marginTop: 10 }}>
-                      {order.fullOverviewImage && finalPreviewImages.length === 0 ? (
-                        <div
-                          className="overview-banner"
-                          style={{ marginBottom: 10 }}
-                          onClick={() =>
-                            onOpenLightbox(
-                              [
-                                {
-                                  title: `${order.topic} · 全本中间合图`,
-                                  imagePath: order.fullOverviewImage!.absPath,
-                                  openPath: finalPptx?.absPath,
-                                },
-                              ],
-                              0,
-                            )
-                          }
-                        >
-                          <img src={mediaUrl(order.fullOverviewImage.absPath)} alt="全本中间合图" />
-                        </div>
-                      ) : null}
-                      {finalPreviewImages.length > 0 ? (
-                        <div className="slide-gallery">
-                          {finalPreviewImages.map((img, idx) => (
-                            <div
-                              key={img.absPath}
-                              className="slide-thumb-card"
-                              onClick={() => openSlidesLightbox(finalPreviewImages, idx, finalPptx, '草图第')}
-                            >
-                              <img className="slide-thumb-img" src={mediaUrl(img.absPath)} alt={img.name} loading="lazy" />
-                              <div className="slide-thumb-footer">
-                                <span>草图第 {idx + 1} 页</span>
-                                <span className="mono">{img.name}</span>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      ) : null}
-                    </div>
-                  </details>
-                ) : null}
-              </>
+              </div>
             ) : (
               <>
                 {order.fullOverviewImage && finalPreviewImages.length === 0 ? (
@@ -1788,61 +1958,61 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                     className="sub-card"
                     style={{ marginBottom: 12, textAlign: 'center', color: 'var(--text-muted)', fontSize: 12.5, padding: 24 }}
                   >
-                    暂未生成最终成稿。可在「样稿与确认」页签点击「样例通过 · 制作成稿」自动开始全本制作。
+                    归档目录内暂未检测到逐页 PNG 预览图，可直接打开下方 PPTX 或 PDF 交付件。
                   </div>
                 )}
+
+                {finalFiles
+                  .filter((f) => f.isPptx || f.isPdf || /(总览|全览)/i.test(f.name))
+                  .map((f) => (
+                    <div key={f.absPath} className="file-row">
+                      <div className="file-row-info">
+                        <div className="file-row-name">
+                          {f.name}{' '}
+                          <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                            ({formatSize(f.size)})
+                          </span>
+                        </div>
+                        <div className="file-row-path">{f.absPath}</div>
+                      </div>
+                      <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                        {f.isPptx ? (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-gold"
+                            onClick={() => openLocal(f.absPath, 'onlyoffice', f.name)}
+                          >
+                            <ExternalLink size={11} />
+                            本地打开
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => openLocal(f.absPath, 'explorer', f.name)}
+                        >
+                          <FolderOpen size={11} />
+                          打开目录
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={async () => {
+                            await navigator.clipboard?.writeText(f.absPath);
+                            onNotifyToast('success', '已复制完整文件路径');
+                          }}
+                        >
+                          <Copy size={11} />
+                          复制路径
+                        </button>
+                        <a className="btn btn-sm" href={mediaUrl(f.absPath, true)} download>
+                          下载
+                        </a>
+                      </div>
+                    </div>
+                  ))}
               </>
             )}
-
-            {finalFiles
-              .filter((f) => f.isPptx || f.isPdf || /(总览|全览)/i.test(f.name))
-              .map((f) => (
-                <div key={f.absPath} className="file-row">
-                  <div className="file-row-info">
-                    <div className="file-row-name">
-                      {f.name}{' '}
-                      <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                        ({formatSize(f.size)})
-                      </span>
-                    </div>
-                    <div className="file-row-path">{f.absPath}</div>
-                  </div>
-                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                    {f.isPptx ? (
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-gold"
-                        onClick={() => openLocal(f.absPath, 'onlyoffice', f.name)}
-                      >
-                        <ExternalLink size={11} />
-                        ONLYOFFICE 打开
-                      </button>
-                    ) : null}
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={() => openLocal(f.absPath, 'explorer', f.name)}
-                    >
-                      <FolderOpen size={11} />
-                      打开目录
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={async () => {
-                        await navigator.clipboard?.writeText(f.absPath);
-                        onNotifyToast('success', '已复制完整文件路径');
-                      }}
-                    >
-                      <Copy size={11} />
-                      复制路径
-                    </button>
-                    <a className="btn btn-sm" href={mediaUrl(f.absPath, true)} download>
-                      下载
-                    </a>
-                  </div>
-                </div>
-              ))}
           </section>
         ) : null}
       </div>
