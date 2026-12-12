@@ -21,9 +21,10 @@ async function parseJson<T>(res: Response): Promise<T> {
   return data;
 }
 
-export function mediaUrl(absPath: string, download = false): string {
+export function mediaUrl(absPath: string, download = false, cacheBust?: string | number): string {
   const base = `/api/media?path=${encodeURIComponent(absPath)}`;
-  return download ? `${base}&download=1` : base;
+  const withDl = download ? `${base}&download=1` : base;
+  return cacheBust ? `${withDl}&v=${encodeURIComponent(String(cacheBust))}` : withDl;
 }
 
 export function iconSvgUrl(relPath: string, colorHex: string): string {

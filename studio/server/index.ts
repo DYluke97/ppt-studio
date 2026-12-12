@@ -549,6 +549,7 @@ app.get('/api/media', (req: Request, res: Response) => {
     res.download(resolved, path.basename(resolved));
     return;
   }
+  res.setHeader('Cache-Control', 'no-cache');
   res.sendFile(resolved);
 });
 

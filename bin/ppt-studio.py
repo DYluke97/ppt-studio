@@ -29,7 +29,12 @@ from engine.config import (
     resolve_runtime_paths,
     resolve_templates_dir,
 )
-from engine.craft_kit import build_contact_sheet, export_pdf_and_previews
+from engine.craft_kit import (
+    build_contact_sheet,
+    create_watermarked_pptx_copy,
+    export_pdf_and_previews,
+    resolve_watermark_text,
+)
 from engine.precheck import run_precheck
 from engine.project_flow import (
     ACTIVE_STAGES,
@@ -41,6 +46,7 @@ from engine.project_flow import (
     run_quality_gate,
     save_skeleton,
     transition_handoff,
+    watermark_project,
 )
 
 
@@ -170,12 +176,29 @@ def cmd_skeleton(args: argparse.Namespace) -> int:
 
 
 def cmd_gate(args: argparse.Namespace) -> int:
-    res = run_quality_gate(args.slug, allow_video=args.allow_video, style_lock=args.style_lock or "")
+    res = run_quality_gate(
+        args.slug,
+        allow_video=args.allow_video,
+        style_lock=args.style_lock or "",
+        watermark_text=getattr(args, "watermark_text", "") or "",
+    )
     if args.json:
         _out(res, True)
     else:
         print(res["report"])
     return 0 if res["ok"] else 1
+
+
+def cmd_watermark(args: argparse.Namespace) -> int:
+    res = watermark_project(
+        args.slug,
+        stage=args.stage,
+        text=args.text or "",
+        create_pptx_copy=not args.no_pptx_copy,
+        force=args.force,
+    )
+    _out(res, True)
+    return 0
 
 
 def cmd_handoff(args: argparse.Namespace) -> int:
@@ -214,18 +237,30 @@ def cmd_export(args: argparse.Namespace) -> int:
     pptx = Path(args.pptx).resolve()
     pdf_p = Path(args.pdf).resolve() if args.pdf else pptx.with_suffix(".pdf")
     prev_d = Path(args.preview_dir).resolve() if args.preview_dir else (pptx.parent / "previews_144dpi")
+    wm_text = args.watermark.strip() if getattr(args, "watermark", "") else ""
+    if getattr(args, "review_watermark", False) and not wm_text:
+        wm_text = resolve_watermark_text("review")
     res = export_pdf_and_previews(
         pptx,
         pdf_path=pdf_p,
         preview_dir=prev_d,
         dpi=args.dpi,
         normalize_via_resave=args.normalize,
+        watermark_text=wm_text or None,
     )
     if args.sheet_out:
         pngs = sorted(prev_d.glob("page-*.png"))
         if pngs:
-            sheet = build_contact_sheet(pngs, Path(args.sheet_out).resolve(), cols=args.cols)
+            sheet = build_contact_sheet(
+                pngs,
+                Path(args.sheet_out).resolve(),
+                cols=args.cols,
+                watermark_text=wm_text or None,
+            )
             res["contact_sheet"] = str(sheet)
+    if wm_text and getattr(args, "watermark_pptx", False):
+        wm_pptx = create_watermarked_pptx_copy(pptx, text=wm_text)
+        res["watermarked_pptx"] = str(wm_pptx)
     _out({"ok": True, **res}, True)
     return 0
 
@@ -421,12 +456,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_sk.add_argument("--set-file", default="", help="Path to JSON file containing updated DeckSkeleton")
     p_sk.set_defaults(func=cmd_skeleton)
 
-    p_gt = sub.add_parser("gate", help="Run zero-token anti-AI quality gate and advance stage")
+    p_gt = sub.add_parser("gate", help="Run zero-token anti-AI quality gate, apply pre-delivery review watermark, and advance stage")
     p_gt.add_argument("slug")
     p_gt.add_argument("--style-lock", default="")
     p_gt.add_argument("--allow-video", action="store_true")
+    p_gt.add_argument("--watermark-text", default="", help="Optional custom pre-delivery review watermark text")
     p_gt.add_argument("--json", action="store_true")
     p_gt.set_defaults(func=cmd_gate)
+
+    p_wm = sub.add_parser("watermark", help="Apply or refresh review watermarks on pre-archive sample/full/revision deliverables")
+    p_wm.add_argument("slug")
+    p_wm.add_argument("--stage", choices=["auto", "sample", "full", "all"], default="all")
+    p_wm.add_argument("--text", default="", help="Optional custom watermark text")
+    p_wm.add_argument("--no-pptx-copy", action="store_true", help="Skip generating *_水印预览版.pptx preview copy")
+    p_wm.add_argument("--force", action="store_true")
+    p_wm.set_defaults(func=cmd_watermark)
 
     p_ho = sub.add_parser("handoff", help="Advance project to next stage and refresh HANDOFF.md")
     p_ho.add_argument("slug")
@@ -451,6 +495,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_ex.add_argument("--sheet-out", default="")
     p_ex.add_argument("--cols", type=int, default=3)
     p_ex.add_argument("--normalize", action="store_true")
+    p_ex.add_argument("--watermark", default="", help="Optional review watermark text to stamp onto exported PDF/PNGs")
+    p_ex.add_argument("--review-watermark", action="store_true", help="Apply default pre-archive review watermark")
+    p_ex.add_argument("--watermark-pptx", action="store_true", help="Also emit sibling *_水印预览版.pptx copy")
     p_ex.set_defaults(func=cmd_export)
 
     p_dl = sub.add_parser("deliver", help="Finalize project delivery (S7_DELIVERED) and clean optional worktree")

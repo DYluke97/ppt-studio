@@ -144,7 +144,7 @@ async function runCliJson<T = Record<string, unknown>>(
     cwd: REPO_ROOT,
     env: buildChildEnv(),
     windowsHide: true,
-    timeout: 90000,
+    timeout: 240000,
     maxBuffer: 10 * 1024 * 1024,
   });
   if (stderr?.trim() && onLog) {

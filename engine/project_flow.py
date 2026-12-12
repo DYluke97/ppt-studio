@@ -22,6 +22,12 @@ from engine.config import (
     resolve_projects_dir,
     resolve_runtime_paths,
 )
+from engine.craft_kit import (
+    apply_review_watermarks_to_dir,
+    cleanup_watermarks_and_reexport_clean,
+    filter_master_pptxs,
+    resolve_watermark_text,
+)
 
 DIR_RAW = "00_客户原稿"
 DIR_ASSETS = "01_图片素材"
@@ -216,6 +222,7 @@ def format_iron_rules(data: dict[str, Any]) -> str:
         f"  5. **Zero Red Spellcheck Squiggles**: {'Call engine.craft_kit.strip_spellcheck_squiggles(pptx) before saving; keep core charts and tables native editable.' if rules.get('no_red_squiggles', True) else 'Keep charts and tables native editable.'}",
         f"  6. **Static-First Media**: {'Zero embedded .mp4/.mov video files unless explicitly allowed.' if not rules.get('allow_video', False) else 'Lightweight video permitted.'}",
         "  7. **Aesthetic Mastercraft**: Prioritize rich supporting imagery, golden-ratio asymmetry, light/shadow contrast, spatial layering, and crisp texture.",
+        "  8. **Pre-Archive Review Watermark**: All sample decks (`02_样稿/`) and pre-approval full/revision decks (`03_成稿/`, `04_修改记录/`) are automatically stamped with dual-contrast diagonal watermarks (PNG/JPG/PDF + sibling `*_水印预览版.pptx`) upon `gate`; clean watermark-free final PDF/PNGs are automatically re-exported on `deliver` (`S7_DELIVERED`).",
     ])
 
 
@@ -445,7 +452,12 @@ def _audit_deck(pptx_path: Path, allow_video: bool = False) -> tuple[bool, str]:
     return len(fails) == 0, "\n".join(lines)
 
 
-def run_quality_gate(slug: str, allow_video: bool = False, style_lock: str = "") -> dict[str, Any]:
+def run_quality_gate(
+    slug: str,
+    allow_video: bool = False,
+    style_lock: str = "",
+    watermark_text: str = "",
+) -> dict[str, Any]:
     proj_dir, data = find_project(slug)
     stage = data.get("stage", "S1_INTAKE_OUTLINE")
     if style_lock:
@@ -466,46 +478,162 @@ def run_quality_gate(slug: str, allow_video: bool = False, style_lock: str = "")
 
     if stage == "S2_P1P2_SAMPLE":
         sample_dir = resolve_subdir(proj_dir, DIR_SAMPLE, "03_sample_p1p2")
-        pptxs = sorted(sample_dir.glob("*.pptx"))
+        pptxs = filter_master_pptxs(sample_dir.glob("*.pptx"))
         if not pptxs:
             return {"ok": False, "stage": stage, "report": f"[FAIL] No sample .pptx found in {sample_dir}"}
         ok, report = _audit_deck(pptxs[-1], allow_video=allow_video)
         if not ok:
             return {"ok": False, "stage": stage, "report": report}
+        wm_text = resolve_watermark_text("sample", watermark_text or str(data.get("watermark_text") or ""))
+        wm_res = apply_review_watermarks_to_dir(sample_dir, wm_text, create_pptx_copy=True)
+        wm_line = (
+            f"[WATERMARK] Sample review watermark applied ({wm_text}): "
+            f"images_stamped={wm_res['images_stamped']}, pdfs_stamped={wm_res['pdfs_stamped']}, "
+            f"preview_pptx={Path(wm_res['watermarked_pptx']).name if wm_res['watermarked_pptx'] else 'none'}"
+        )
         data["stage"] = "S3_WAIT_P1P2_APPROVAL"
+        data["watermarked"] = True
+        data["watermark_text"] = wm_text
         save_project(proj_dir, data)
-        return {"ok": True, "stage": data["stage"], "report": report, "order": data}
+        return {"ok": True, "stage": data["stage"], "report": f"{report}\n{wm_line}", "watermark": wm_res, "order": data}
+
+    if stage == "S3_WAIT_P1P2_APPROVAL":
+        sample_dir = resolve_subdir(proj_dir, DIR_SAMPLE, "03_sample_p1p2")
+        wm_text = resolve_watermark_text("sample", watermark_text or str(data.get("watermark_text") or ""))
+        wm_res = apply_review_watermarks_to_dir(sample_dir, wm_text, create_pptx_copy=True)
+        data["watermarked"] = True
+        save_project(proj_dir, data)
+        return {
+            "ok": True,
+            "stage": stage,
+            "report": f"[PASS] Sample review watermarks verified ({wm_text}): images_stamped={wm_res['images_stamped']}, pdfs_stamped={wm_res['pdfs_stamped']}.",
+            "watermark": wm_res,
+            "order": data,
+        }
 
     if stage == "S4_FULL_DECK":
         full_dir = resolve_subdir(proj_dir, DIR_FULL, "04_full_deck")
-        pptxs = sorted(full_dir.glob("*.pptx"))
+        pptxs = filter_master_pptxs(full_dir.glob("*.pptx"))
         if not pptxs:
             return {"ok": False, "stage": stage, "report": f"[FAIL] No full deck .pptx found in {full_dir}"}
         ok, report = _audit_deck(pptxs[-1], allow_video=allow_video)
         if not ok:
             return {"ok": False, "stage": stage, "report": report}
+        wm_text = resolve_watermark_text("review", watermark_text or str(data.get("watermark_text") or ""))
+        wm_res = apply_review_watermarks_to_dir(full_dir, wm_text, create_pptx_copy=True)
+        wm_line = (
+            f"[WATERMARK] Pre-archive review watermark applied ({wm_text}): "
+            f"images_stamped={wm_res['images_stamped']}, pdfs_stamped={wm_res['pdfs_stamped']}, "
+            f"preview_pptx={Path(wm_res['watermarked_pptx']).name if wm_res['watermarked_pptx'] else 'none'}"
+        )
         data["stage"] = "S5_WAIT_CLIENT_FEEDBACK"
+        data["watermarked"] = True
         save_project(proj_dir, data)
-        return {"ok": True, "stage": data["stage"], "report": report, "order": data}
+        return {"ok": True, "stage": data["stage"], "report": f"{report}\n{wm_line}", "watermark": wm_res, "order": data}
 
     if stage == "S6_CLIENT_REVISION":
         rev = int(data.get("revision_round", 1))
         rev_root = resolve_subdir(proj_dir, DIR_REVISIONS, "05_revisions")
         rev_dir = resolve_subdir(rev_root, f"第{rev}轮修改成稿", f"r{rev}_deliverable")
-        pptxs = sorted(rev_dir.glob("*.pptx")) if rev_dir.exists() else []
+        target_wm_dir = rev_dir
+        pptxs = filter_master_pptxs(rev_dir.glob("*.pptx")) if rev_dir.exists() else []
         if not pptxs:
             full_dir = resolve_subdir(proj_dir, DIR_FULL, "04_full_deck")
-            pptxs = sorted(full_dir.glob("*.pptx"))
+            pptxs = filter_master_pptxs(full_dir.glob("*.pptx"))
+            target_wm_dir = full_dir
         if not pptxs:
             return {"ok": False, "stage": stage, "report": f"[FAIL] No revised .pptx found for round {rev}"}
         ok, report = _audit_deck(pptxs[-1], allow_video=allow_video)
         if not ok:
             return {"ok": False, "stage": stage, "report": report}
+        wm_text = resolve_watermark_text("review", watermark_text or str(data.get("watermark_text") or ""))
+        wm_res = apply_review_watermarks_to_dir(target_wm_dir, wm_text, create_pptx_copy=True)
+        wm_line = (
+            f"[WATERMARK] Round {rev} review watermark applied ({wm_text}): "
+            f"images_stamped={wm_res['images_stamped']}, pdfs_stamped={wm_res['pdfs_stamped']}, "
+            f"preview_pptx={Path(wm_res['watermarked_pptx']).name if wm_res['watermarked_pptx'] else 'none'}"
+        )
         data["stage"] = "S5_WAIT_CLIENT_FEEDBACK"
+        data["watermarked"] = True
         save_project(proj_dir, data)
-        return {"ok": True, "stage": data["stage"], "report": report, "order": data}
+        return {"ok": True, "stage": data["stage"], "report": f"{report}\n{wm_line}", "watermark": wm_res, "order": data}
+
+    if stage == "S5_WAIT_CLIENT_FEEDBACK":
+        wm_text = resolve_watermark_text("review", watermark_text or str(data.get("watermark_text") or ""))
+        full_dir = resolve_subdir(proj_dir, DIR_FULL, "04_full_deck")
+        targets: list[Path] = [full_dir] if full_dir.exists() else []
+        rev = int(data.get("revision_round") or 0)
+        if rev > 0:
+            rev_root = resolve_subdir(proj_dir, DIR_REVISIONS, "05_revisions")
+            rev_dir = resolve_subdir(rev_root, f"第{rev}轮修改成稿", f"r{rev}_deliverable")
+            if rev_dir.exists():
+                targets.append(rev_dir)
+        reports = [apply_review_watermarks_to_dir(td, wm_text, create_pptx_copy=True) for td in targets]
+        data["watermarked"] = True
+        save_project(proj_dir, data)
+        return {
+            "ok": True,
+            "stage": stage,
+            "report": f"[PASS] Pre-archive review watermarks verified across {len(reports)} directory(ies) ({wm_text}).",
+            "watermarks": reports,
+            "order": data,
+        }
 
     return {"ok": True, "stage": stage, "report": f"[INFO] Stage {stage} requires no gate transition.", "order": data}
+
+
+def watermark_project(
+    slug: str,
+    stage: str = "all",
+    text: str = "",
+    *,
+    create_pptx_copy: bool = True,
+    force: bool = False,
+) -> dict[str, Any]:
+    proj_dir, data = find_project(slug)
+    cur_stage = data.get("stage", "S1_INTAKE_OUTLINE")
+    if cur_stage == "S7_DELIVERED" and not force:
+        return {
+            "ok": True,
+            "slug": slug,
+            "stage": cur_stage,
+            "skipped": True,
+            "message": "Project is already S7_DELIVERED (clean unwatermarked final archive). Pass force=True to override.",
+            "results": [],
+        }
+
+    targets: list[tuple[Path, str]] = []
+    sample_dir = resolve_subdir(proj_dir, DIR_SAMPLE, "03_sample_p1p2")
+    full_dir = resolve_subdir(proj_dir, DIR_FULL, "04_full_deck")
+    rev_root = resolve_subdir(proj_dir, DIR_REVISIONS, "05_revisions")
+
+    if stage in ("auto", "sample", "all") and sample_dir.exists():
+        if stage in ("sample", "all") or cur_stage in ("S2_P1P2_SAMPLE", "S3_WAIT_P1P2_APPROVAL"):
+            targets.append((sample_dir, resolve_watermark_text("sample", text or str(data.get("watermark_text") or ""))))
+    if stage in ("auto", "full", "all"):
+        if full_dir.exists() and (stage in ("full", "all") or cur_stage in ("S4_FULL_DECK", "S5_WAIT_CLIENT_FEEDBACK", "S6_CLIENT_REVISION")):
+            targets.append((full_dir, resolve_watermark_text("review", text or str(data.get("watermark_text") or ""))))
+        if rev_root.exists() and (stage in ("full", "all") or cur_stage in ("S5_WAIT_CLIENT_FEEDBACK", "S6_CLIENT_REVISION")):
+            for child in sorted(rev_root.iterdir()):
+                if child.is_dir() and re.match(r"^(?:第\d+轮修改成稿|r\d+_deliverable|R\d+)$", child.name, re.I):
+                    targets.append((child, resolve_watermark_text("review", text or str(data.get("watermark_text") or ""))))
+
+    results = [
+        apply_review_watermarks_to_dir(td, wm_text, create_pptx_copy=create_pptx_copy, force=force)
+        for td, wm_text in targets
+    ]
+    if results:
+        data["watermarked"] = True
+        if text:
+            data["watermark_text"] = text
+        save_project(proj_dir, data)
+    return {
+        "ok": True,
+        "slug": slug,
+        "stage": cur_stage,
+        "results": results,
+        "order": data,
+    }
 
 
 def transition_handoff(
@@ -578,7 +706,31 @@ def deliver_project(slug: str, keep_worktree: bool = False) -> dict[str, Any]:
     orig_wid = data.get("worktree_id")
     wt_path_str = str(data.get("worktree_path") or "")
 
+    # Strip pre-delivery review watermarks & re-export 100% clean final PDF/PNGs (master .pptx untouched!)
+    clean_targets: list[Path] = []
+    full_dir = resolve_subdir(proj_dir, DIR_FULL, "04_full_deck")
+    if full_dir.exists():
+        clean_targets.append(full_dir)
+    rev_root = resolve_subdir(proj_dir, DIR_REVISIONS, "05_revisions")
+    if rev_root.exists():
+        rev_candidates: list[tuple[int, Path]] = []
+        for child in rev_root.iterdir():
+            if not child.is_dir():
+                continue
+            m = re.match(r"^(?:第(\d+)轮修改成稿|r(\d+)_deliverable|R(\d+))$", child.name, re.I)
+            if m:
+                rnum = int(m.group(1) or m.group(2) or m.group(3))
+                if filter_master_pptxs(child.glob("*.pptx")):
+                    rev_candidates.append((rnum, child))
+        if rev_candidates:
+            rev_candidates.sort(key=lambda x: x[0], reverse=True)
+            clean_targets.append(rev_candidates[0][1])
+
+    clean_reports = [cleanup_watermarks_and_reexport_clean(td, dpi=144) for td in clean_targets]
+
     data["stage"] = "S7_DELIVERED"
+    data["watermarked"] = False
+    data["clean_delivery"] = clean_reports
     data["delivered_at"] = now_str()
     data["archived_path"] = str(proj_dir.resolve())
     save_project(proj_dir, data)
@@ -616,6 +768,7 @@ def deliver_project(slug: str, keep_worktree: bool = False) -> dict[str, Any]:
         "stage": "S7_DELIVERED",
         "archivedPath": str(proj_dir.resolve()),
         "cloudBackup": cloud_msg,
+        "cleanDelivery": clean_reports,
         "worktreeCleaned": wt_cleaned or not bool(orig_wid),
         "order": data,
     }

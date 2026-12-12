@@ -412,8 +412,17 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
         ? `第 ${latestRevWithFiles.round} 轮最新修改稿（${latestRevWithFiles.previewImages.length} 页）`
         : `当前待审全本（${finalPreviewImages.length} 页）`;
 
-  const samplePptx = order.sampleFiles.find((f) => f.isPptx);
-  const finalPptx = finalFiles.find((f) => f.isPptx);
+  const isWatermarkPreviewPptx = (name: string) => /(_水印预览版|_watermarked)\.pptx$/i.test(name);
+  const samplePptx =
+    order.sampleFiles.find((f) => f.isPptx && !isWatermarkPreviewPptx(f.name)) ??
+    order.sampleFiles.find((f) => f.isPptx);
+  const sampleWatermarkPptx = order.sampleFiles.find((f) => f.isPptx && isWatermarkPreviewPptx(f.name));
+  const samplePdf = order.sampleFiles.find((f) => f.isPdf);
+  const finalPptx =
+    finalFiles.find((f) => f.isPptx && !isWatermarkPreviewPptx(f.name)) ??
+    finalFiles.find((f) => f.isPptx);
+  const finalWatermarkPptx = finalFiles.find((f) => f.isPptx && isWatermarkPreviewPptx(f.name));
+  const finalPdf = finalFiles.find((f) => f.isPdf);
 
   const openSlidesLightbox = (
     images: FileEntry[],
@@ -1142,7 +1151,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                       )
                     }
                   >
-                    <img src={mediaUrl(order.sampleOverviewImage.absPath)} alt="样稿总览" />
+                    <img src={mediaUrl(order.sampleOverviewImage.absPath, false, order.sampleOverviewImage.mtime)} alt="样稿总览" />
                   </div>
                 ) : null}
 
@@ -1154,7 +1163,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                         className="slide-thumb-card"
                         onClick={() => openSlidesLightbox(order.samplePreviewImages, i, samplePptx, '样稿第')}
                       >
-                        <img className="slide-thumb-img" src={mediaUrl(img.absPath)} alt={img.name} />
+                        <img className="slide-thumb-img" src={mediaUrl(img.absPath, false, img.mtime)} alt={img.name} />
                         <div className="slide-thumb-footer">
                           <span>样稿第 {i + 1} 页</span>
                           <span className="mono">{img.name}</span>
@@ -1171,23 +1180,48 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                   </div>
                 )}
 
-                {samplePptx ? (
+                {samplePptx || sampleWatermarkPptx ? (
                   <div className="file-row" style={{ marginBottom: 12 }}>
                     <div className="file-row-info">
-                      <div className="file-row-name">样稿文件：{samplePptx.name}</div>
-                      <div className="file-row-path">{samplePptx.absPath}</div>
+                      <div className="file-row-name" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <span>样稿文件：{(samplePptx ?? sampleWatermarkPptx)!.name}</span>
+                        <span className="badge badge-review">样稿审阅水印已启用</span>
+                      </div>
+                      <div className="file-row-path">{(samplePptx ?? sampleWatermarkPptx)!.absPath}</div>
                     </div>
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-gold"
-                        onClick={() => openLocal(samplePptx.absPath, 'onlyoffice', samplePptx.name)}
-                      >
-                        ONLYOFFICE 打开样稿
-                      </button>
-                      <a className="btn btn-sm" href={mediaUrl(samplePptx.absPath, true)} download>
-                        下载
-                      </a>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', flexShrink: 0 }}>
+                      {samplePptx ? (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-gold"
+                          onClick={() => openLocal(samplePptx.absPath, 'onlyoffice', samplePptx.name)}
+                        >
+                          本地打开编辑原稿
+                        </button>
+                      ) : null}
+                      {sampleWatermarkPptx ? (
+                        <a
+                          className="btn btn-sm btn-primary"
+                          href={mediaUrl(sampleWatermarkPptx.absPath, true, sampleWatermarkPptx.mtime)}
+                          download
+                        >
+                          下载水印样稿 PPTX
+                        </a>
+                      ) : null}
+                      {samplePdf ? (
+                        <a
+                          className="btn btn-sm"
+                          href={mediaUrl(samplePdf.absPath, true, samplePdf.mtime)}
+                          download
+                        >
+                          下载水印 PDF
+                        </a>
+                      ) : null}
+                      {!sampleWatermarkPptx && samplePptx ? (
+                        <a className="btn btn-sm" href={mediaUrl(samplePptx.absPath, true, samplePptx.mtime)} download>
+                          下载
+                        </a>
+                      ) : null}
                     </div>
                   </div>
                 ) : null}
@@ -1364,7 +1398,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
 
               {!isReadOnlyArchive ? (
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                  {!isDelivered && !isWindowWorking && (order.stage === 'S4_FULL_DECK' || order.stage === 'S6_CLIENT_REVISION') ? (
+                  {!isDelivered && !isWindowWorking && (order.stage === 'S4_FULL_DECK' || order.stage === 'S6_CLIENT_REVISION' || (order.stage === 'S5_WAIT_CLIENT_FEEDBACK' && !finalWatermarkPptx)) ? (
                     <button
                       type="button"
                       className="btn"
@@ -1372,7 +1406,11 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                       onClick={handleGate}
                     >
                       <ShieldCheck size={13} />
-                      {busyAction === 'gate' ? '检查中...' : '质量自动检查'}
+                      {busyAction === 'gate'
+                        ? '处理中...'
+                        : order.stage === 'S5_WAIT_CLIENT_FEEDBACK'
+                          ? '生成/刷新审阅水印'
+                          : '质量自动检查'}
                     </button>
                   ) : null}
                   {isDelivered ? (
@@ -1443,6 +1481,9 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                     <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
                       {activeReviewLabel}
                     </span>
+                    {!isDelivered && !isReadOnlyArchive ? (
+                      <span className="badge badge-review">审阅水印保护 · 归档后自动去水印</span>
+                    ) : null}
                     {hasSeparateRevPreviews ? (
                       <div className="nav-tabs" style={{ padding: 2 }}>
                         <button
@@ -1473,8 +1514,26 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                         onClick={() => openLocal(finalPptx.absPath, 'onlyoffice', finalPptx.name)}
                       >
                         <ExternalLink size={11} />
-                        本地打开当前稿
+                        本地打开编辑原稿
                       </button>
+                    ) : null}
+                    {!isDelivered && finalWatermarkPptx ? (
+                      <a
+                        className="btn btn-sm btn-primary"
+                        href={mediaUrl(finalWatermarkPptx.absPath, true, finalWatermarkPptx.mtime)}
+                        download
+                      >
+                        下载水印 PPTX
+                      </a>
+                    ) : null}
+                    {!isDelivered && finalPdf ? (
+                      <a
+                        className="btn btn-sm"
+                        href={mediaUrl(finalPdf.absPath, true, finalPdf.mtime)}
+                        download
+                      >
+                        下载水印 PDF
+                      </a>
                     ) : null}
                     <div className="nav-tabs" style={{ padding: 2 }}>
                       <button
@@ -1510,7 +1569,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                       >
                         <img
                           className="slide-thumb-img"
-                          src={mediaUrl(img.absPath)}
+                          src={mediaUrl(img.absPath, false, img.mtime)}
                           alt={`第 ${i + 1} 页`}
                           loading="lazy"
                         />
@@ -1560,7 +1619,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                         title={`点击全屏放大查看第 ${i + 1} 页`}
                       >
                         <img
-                          src={mediaUrl(img.absPath)}
+                          src={mediaUrl(img.absPath, false, img.mtime)}
                           alt={`第 ${i + 1} 页`}
                           className="slide-thumb-img"
                           loading="lazy"
@@ -1846,11 +1905,14 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                 <div className="section-title">
                   <ShieldCheck size={15} style={{ color: 'var(--accent-ikb)' }} />
                   最终成稿归档区
+                  {isDelivered || isReadOnlyArchive ? (
+                    <span className="badge badge-done" style={{ marginLeft: 4 }}>正式交付版 · 已去水印</span>
+                  ) : null}
                 </div>
                 <div className="section-sub">
                   {isDelivered || isReadOnlyArchive
-                    ? '已审核满意并正式锁定的交付成品，支持高清查看、本地打开或下载归档'
-                    : '审核满意并完成归档后，最终交付成品将正式锁定并加载展示于此'}
+                    ? '已审核满意并自动清除审阅水印的正式交付成品，支持高清查看、本地打开或下载归档'
+                    : '审核满意并完成归档后，系统将自动去除审阅水印并重新导出无水印正式成品锁定于此'}
                 </div>
               </div>
 
@@ -1887,7 +1949,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                   初稿预览与修订调整请统一在「05 审核提意见」进行
                 </div>
                 <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', maxWidth: 520, lineHeight: 1.7 }}>
-                  为避免审核期间重复加载图片与版本混淆，「最终成稿」页签在审核满意归档前不预加载草稿图。你可以在「审核提意见」中高清放大检查、标注修改；确认满意并归档后，最终成品将自动锁定展示于此。
+                  审核期间所有预览图、PDF 与外发副本均自动加注审阅水印，避免未终审版本外流。「最终成稿」在审核满意归档前不预加载草稿图；确认无误并点击「审核满意 · 确认归档」后，系统将自动移除水印并重新导出无水印正式交付版锁定于此。
                 </div>
                 <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 6 }}>
                   <button
@@ -1933,7 +1995,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                       )
                     }
                   >
-                    <img src={mediaUrl(order.fullOverviewImage.absPath)} alt="全本总览" />
+                    <img src={mediaUrl(order.fullOverviewImage.absPath, false, order.fullOverviewImage.mtime)} alt="全本总览" />
                   </div>
                 ) : null}
 
@@ -1945,7 +2007,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                         className="slide-thumb-card"
                         onClick={() => openSlidesLightbox(finalPreviewImages, idx, finalPptx, '成品第')}
                       >
-                        <img className="slide-thumb-img" src={mediaUrl(img.absPath)} alt={img.name} loading="lazy" />
+                        <img className="slide-thumb-img" src={mediaUrl(img.absPath, false, img.mtime)} alt={img.name} loading="lazy" />
                         <div className="slide-thumb-footer">
                           <span>第 {idx + 1} 页</span>
                           <span className="mono">{img.name}</span>
@@ -1963,7 +2025,11 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                 )}
 
                 {finalFiles
-                  .filter((f) => f.isPptx || f.isPdf || /(总览|全览)/i.test(f.name))
+                  .filter(
+                    (f) =>
+                      !isWatermarkPreviewPptx(f.name) &&
+                      (f.isPptx || f.isPdf || /(总览|全览)/i.test(f.name)),
+                  )
                   .map((f) => (
                     <div key={f.absPath} className="file-row">
                       <div className="file-row-info">
