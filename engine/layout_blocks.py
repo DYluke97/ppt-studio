@@ -105,6 +105,9 @@ class ThemeConfig:
     # Optional badge char for cover seal (1 CJK char or empty for Swiss bar)
     seal_char: str = ""
     author: str = ""
+    # Anti-AI clean canvas default: NO top-left section eyebrow, NO subtitle stacked under main title,
+    # NO page-number corner badge, and NO unrequested bottom footer bar unless explicitly enabled.
+    show_chrome: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -480,42 +483,57 @@ def _add_light_chrome(
     total_pages: int,
     footnote: str = "",
 ) -> float:
-    """Render clean editorial/Swiss header + action title + footer. Returns content start Y."""
+    """
+    Render clean editorial/Swiss header + single main title. Returns content start Y.
+    By default (`theme.show_chrome=False`), suppresses AI boilerplate chrome:
+    zero top-left section eyebrow, zero corner page-number badge, and zero bottom footer bar.
+    """
     mx = theme.margin_x
     cw = SLIDE_W_IN - 2 * mx
 
-    # Eyebrow row
-    add_rect(slide, mx, 0.44, 0.09, 0.09, fill=theme.accent, name="页眉锚点色块")
-    _, tf_e = _textbox(slide, mx + 0.18, 0.38, 7.6, 0.24, name="章节眉标")
-    pe = _para(tf_e.paragraphs[0], line_spacing=1.0)
-    r1 = add_run(pe, f"{part_tag}  ", theme.font_num, 9.8, rgb(theme.accent), bold=True)
-    _set_letter_spacing(r1, 80)
-    add_run(pe, f"|  {part_sub}", theme.font_body, 9.5, rgb(theme.ink_muted))
+    if theme.show_chrome:
+        add_rect(slide, mx, 0.44, 0.09, 0.09, fill=theme.accent, name="页眉锚点色块")
+        _, tf_e = _textbox(slide, mx + 0.18, 0.38, 7.6, 0.24, name="章节眉标")
+        pe = _para(tf_e.paragraphs[0], line_spacing=1.0)
+        r1 = add_run(pe, f"{part_tag}  ", theme.font_num, 9.8, rgb(theme.accent), bold=True)
+        _set_letter_spacing(r1, 80)
+        add_run(pe, f"|  {part_sub}", theme.font_body, 9.5, rgb(theme.ink_muted))
 
-    _, tf_p = _textbox(slide, SLIDE_W_IN - mx - 3.2, 0.38, 3.2, 0.24, name="页眉页码")
-    pp = _para(tf_p.paragraphs[0], line_spacing=1.0, align=PP_ALIGN.RIGHT)
-    add_run(pp, f"{theme.brand_cn} · {theme.deck_title}   ", theme.font_body, 8.8, rgb(theme.ink_muted))
-    add_run(pp, f"{page_idx:02d} / {total_pages:02d}", theme.font_num, 9.8, rgb(theme.ink_main), bold=True)
+        _, tf_p = _textbox(slide, SLIDE_W_IN - mx - 3.2, 0.38, 3.2, 0.24, name="页眉页码")
+        pp = _para(tf_p.paragraphs[0], line_spacing=1.0, align=PP_ALIGN.RIGHT)
+        add_run(pp, f"{theme.brand_cn} · {theme.deck_title}   ", theme.font_body, 8.8, rgb(theme.ink_muted))
+        add_run(pp, f"{page_idx:02d} / {total_pages:02d}", theme.font_num, 9.8, rgb(theme.ink_main), bold=True)
 
-    add_hairline(slide, mx, 0.72, mx + cw, 0.72, theme.hairline, sw=0.5, name="页眉分割线")
+        add_hairline(slide, mx, 0.72, mx + cw, 0.72, theme.hairline, sw=0.5, name="页眉分割线")
 
-    # Action Title
-    _, tf_t = _textbox(slide, mx, 0.84, cw, 0.62, name="结论主标题")
-    pt = _para(tf_t.paragraphs[0], line_spacing=1.16)
-    add_run(pt, title, theme.font_heading, 22.0, rgb(theme.ink_main), bold=True)
+        _, tf_t = _textbox(slide, mx, 0.84, cw, 0.62, name="结论主标题")
+        pt = _para(tf_t.paragraphs[0], line_spacing=1.16)
+        add_run(pt, title, theme.font_heading, 22.0, rgb(theme.ink_main), bold=True)
 
-    # Bottom accent anchor hairline
-    add_hairline(slide, mx, 1.54, mx + cw, 1.54, theme.hairline, sw=0.75, name="标题底发丝线")
-    add_hairline(slide, mx, 1.54, mx + 0.78, 1.54, theme.accent, sw=2.0, name="标题短强调线")
+        add_hairline(slide, mx, 1.54, mx + cw, 1.54, theme.hairline, sw=0.75, name="标题底发丝线")
+        add_hairline(slide, mx, 1.54, mx + 0.78, 1.54, theme.accent, sw=2.0, name="标题短强调线")
 
-    # Footer
-    add_hairline(slide, mx, 6.94, mx + cw, 6.94, theme.hairline, sw=0.5, name="页脚发丝线")
+        add_hairline(slide, mx, 6.94, mx + cw, 6.94, theme.hairline, sw=0.5, name="页脚发丝线")
+        if footnote:
+            _, tf_fl = _textbox(slide, mx, 7.03, 8.2, 0.24, name="页脚数据口径")
+            add_run(_para(tf_fl.paragraphs[0], line_spacing=1.0), footnote, theme.font_body, 8.2, rgb(theme.ink_muted))
+        if theme.footer_right:
+            _, tf_fr = _textbox(slide, SLIDE_W_IN - mx - 3.3, 7.03, 3.3, 0.24, name="页脚右标识")
+            add_run(_para(tf_fr.paragraphs[0], line_spacing=1.0, align=PP_ALIGN.RIGHT), theme.footer_right, theme.font_body, 8.2, rgb(theme.ink_muted))
+        return 1.76
+
+    # Default anti-AI clean header: single bold main title + subtle accent hairline, ZERO chrome clutter
+    _, tf_t = _textbox(slide, mx, 0.52, cw, 0.68, name="页面主标题")
+    pt = _para(tf_t.paragraphs[0], line_spacing=1.15)
+    add_run(pt, title, theme.font_heading, 24.0, rgb(theme.ink_main), bold=True)
+
+    add_hairline(slide, mx, 1.30, mx + cw, 1.30, theme.hairline, sw=0.75, name="标题底发丝线")
+    add_hairline(slide, mx, 1.30, mx + 0.78, 1.30, theme.accent, sw=2.0, name="标题短强调线")
+
     if footnote:
-        _, tf_fl = _textbox(slide, mx, 7.03, 8.2, 0.24, name="页脚数据口径")
+        _, tf_fl = _textbox(slide, mx, 6.96, 8.8, 0.24, name="数据口径说明")
         add_run(_para(tf_fl.paragraphs[0], line_spacing=1.0), footnote, theme.font_body, 8.2, rgb(theme.ink_muted))
-    _, tf_fr = _textbox(slide, SLIDE_W_IN - mx - 3.3, 7.03, 3.3, 0.24, name="页脚右标识")
-    add_run(_para(tf_fr.paragraphs[0], line_spacing=1.0, align=PP_ALIGN.RIGHT), theme.footer_right, theme.font_body, 8.2, rgb(theme.ink_muted))
-    return 1.76
+    return 1.56
 
 
 def _add_picture_aspect_fit(slide, img_path: Path, left: float, top: float, max_w: float, max_h: float, name: str):
@@ -570,41 +588,49 @@ def slide_cover_editorial_split(
     lx = theme.margin_x
     safe_r = 6.26
 
-    # Top brand seal / accent badge + eyebrow
-    if theme.seal_char:
-        badge = add_rect(slide, lx, 0.56, 0.34, 0.34, fill=theme.accent, name="!!品牌印章")
-        tf_b = badge.text_frame
-        tf_b.margin_left = tf_b.margin_right = tf_b.margin_top = tf_b.margin_bottom = 0
-        tf_b.vertical_anchor = MSO_ANCHOR.MIDDLE
-        add_run(_para(tf_b.paragraphs[0], line_spacing=1.0, align=PP_ALIGN.CENTER),
-                theme.seal_char, theme.font_heading, 13.0, rgb(theme.light_text), bold=True)
-        eye_x = lx + 0.48
+    # Top brand seal / accent badge (eyebrow suppressed by default for clean anti-AI cover)
+    if theme.show_chrome:
+        if theme.seal_char:
+            badge = add_rect(slide, lx, 0.56, 0.34, 0.34, fill=theme.accent, name="!!品牌印章")
+            tf_b = badge.text_frame
+            tf_b.margin_left = tf_b.margin_right = tf_b.margin_top = tf_b.margin_bottom = 0
+            tf_b.vertical_anchor = MSO_ANCHOR.MIDDLE
+            add_run(_para(tf_b.paragraphs[0], line_spacing=1.0, align=PP_ALIGN.CENTER),
+                    theme.seal_char, theme.font_heading, 13.0, rgb(theme.light_text), bold=True)
+            eye_x = lx + 0.48
+        else:
+            add_rect(slide, lx, 0.65, 0.12, 0.12, fill=theme.accent, name="!!品牌锚点块")
+            eye_x = lx + 0.24
+
+        if eyebrow:
+            _, tf_eye = _textbox(slide, eye_x, 0.60, safe_r - eye_x, 0.26, name="封面眉标")
+            r_e = add_run(_para(tf_eye.paragraphs[0], line_spacing=1.0), eyebrow, theme.font_mono, 9.8, rgb(theme.light_sub), bold=True)
+            _set_letter_spacing(r_e, 110)
+
+        add_hairline(slide, lx, 1.12, safe_r, 1.12, theme.hairline_dark, sw=0.75, name="封面顶部发丝线")
+        add_hairline(slide, lx, 1.12, lx + 0.80, 1.12, theme.accent, sw=2.0, name="!!封面短强调线")
+        title_y = 1.48
     else:
-        add_rect(slide, lx, 0.65, 0.12, 0.12, fill=theme.accent, name="!!品牌锚点块")
-        eye_x = lx + 0.24
+        add_hairline(slide, lx, 1.62, lx + 0.88, 1.62, theme.accent, sw=2.4, name="!!封面短强调线")
+        title_y = 1.94
 
-    _, tf_eye = _textbox(slide, eye_x, 0.60, safe_r - eye_x, 0.26, name="封面眉标")
-    r_e = add_run(_para(tf_eye.paragraphs[0], line_spacing=1.0), eyebrow, theme.font_mono, 9.8, rgb(theme.light_sub), bold=True)
-    _set_letter_spacing(r_e, 110)
-
-    add_hairline(slide, lx, 1.12, safe_r, 1.12, theme.hairline_dark, sw=0.75, name="封面顶部发丝线")
-    add_hairline(slide, lx, 1.12, lx + 0.80, 1.12, theme.accent, sw=2.0, name="!!封面短强调线")
-
-    # Main Title
-    _, tf_h = _textbox(slide, lx, 1.48, 5.52, 2.08, name="封面主标题")
+    # Main Title (clean, spacious, zero stacked subtitle/eyebrow by default)
+    _, tf_h = _textbox(slide, lx, title_y, 5.52, 2.28, name="封面主标题")
     r_t1 = add_run(_para(tf_h.paragraphs[0], line_spacing=1.08), title_line1, theme.font_heading, 44.0, rgb(theme.light_text), bold=True)
     _set_letter_spacing(r_t1, 80)
     if title_line2:
-        r_t2 = add_run(_para(tf_h.add_paragraph(), line_spacing=1.18, space_before_pt=10),
-                       title_line2, theme.font_heading, 26.0, rgb(theme.light_text), bold=True)
+        r_t2 = add_run(_para(tf_h.add_paragraph(), line_spacing=1.18, space_before_pt=12),
+                       title_line2, theme.font_heading, 28.0, rgb(theme.light_text), bold=True)
         _set_letter_spacing(r_t2, 50)
 
-    # Subtitle & lead lines
-    _, tf_sub = _textbox(slide, lx, 3.64, 5.48, 1.32, name="封面定位说明")
-    add_run(_para(tf_sub.paragraphs[0], line_spacing=1.35), subtitle, theme.font_body, 13.0, rgb(theme.light_text), bold=False)
-    for idx, line_txt in enumerate(lead_lines[:2]):
-        add_run(_para(tf_sub.add_paragraph(), line_spacing=1.42, space_before_pt=10 if idx == 0 else 3),
-                line_txt, theme.font_body, 10.2, rgb(theme.light_sub))
+    # Subtitle & lead lines only when explicitly enabled via show_chrome=True
+    if theme.show_chrome and (subtitle or lead_lines):
+        _, tf_sub = _textbox(slide, lx, 3.64, 5.48, 1.32, name="封面定位说明")
+        if subtitle:
+            add_run(_para(tf_sub.paragraphs[0], line_spacing=1.35), subtitle, theme.font_body, 13.0, rgb(theme.light_text), bold=False)
+        for idx, line_txt in enumerate(lead_lines[:2]):
+            add_run(_para(tf_sub.add_paragraph(), line_spacing=1.42, space_before_pt=10 if idx == 0 else 3),
+                    line_txt, theme.font_body, 10.2, rgb(theme.light_sub))
 
     # Bottom 3-metric open hairline strip
     strip_y = 5.24
@@ -1074,36 +1100,43 @@ def slide_timeline_closing(
     mx = theme.margin_x
     cw = SLIDE_W_IN - 2 * mx
 
-    # Top header
-    if theme.seal_char:
-        badge = add_rect(slide, mx, 0.40, 0.32, 0.32, fill=theme.accent, name="!!品牌印章")
-        tf_b = badge.text_frame
-        tf_b.margin_left = tf_b.margin_right = tf_b.margin_top = tf_b.margin_bottom = 0
-        tf_b.vertical_anchor = MSO_ANCHOR.MIDDLE
-        add_run(_para(tf_b.paragraphs[0], line_spacing=1.0, align=PP_ALIGN.CENTER),
-                theme.seal_char, theme.font_heading, 12.0, rgb(theme.light_text), bold=True)
-        ex = mx + 0.44
+    # Top header (clean single-title by default; chrome opt-in via theme.show_chrome)
+    if theme.show_chrome:
+        if theme.seal_char:
+            badge = add_rect(slide, mx, 0.40, 0.32, 0.32, fill=theme.accent, name="!!品牌印章")
+            tf_b = badge.text_frame
+            tf_b.margin_left = tf_b.margin_right = tf_b.margin_top = tf_b.margin_bottom = 0
+            tf_b.vertical_anchor = MSO_ANCHOR.MIDDLE
+            add_run(_para(tf_b.paragraphs[0], line_spacing=1.0, align=PP_ALIGN.CENTER),
+                    theme.seal_char, theme.font_heading, 12.0, rgb(theme.light_text), bold=True)
+            ex = mx + 0.44
+        else:
+            add_rect(slide, mx, 0.46, 0.10, 0.10, fill=theme.accent, name="!!品牌锚点块")
+            ex = mx + 0.20
+
+        _, tf_e = _textbox(slide, ex, 0.42, 7.2, 0.24, name="收尾眉标")
+        pe = _para(tf_e.paragraphs[0], line_spacing=1.0)
+        add_run(pe, f"{part_tag}  ", theme.font_num, 10.0, rgb(theme.accent_on_dark), bold=True)
+        add_run(pe, f"|  {part_sub}", theme.font_body, 9.8, rgb(theme.light_sub))
+
+        _, tf_pg = _textbox(slide, SLIDE_W_IN - mx - 2.6, 0.42, 2.6, 0.24, name="收尾页码")
+        pp = _para(tf_pg.paragraphs[0], line_spacing=1.0, align=PP_ALIGN.RIGHT)
+        add_run(pp, f"{theme.brand_cn}   ", theme.font_body, 9.0, rgb(theme.light_muted))
+        add_run(pp, f"{page_idx:02d} / {total_pages:02d}", theme.font_num, 10.0, rgb(theme.light_text), bold=True)
+
+        add_hairline(slide, mx, 0.78, mx + cw, 0.78, theme.hairline_dark, sw=0.75, name="收尾页眉线")
+
+        _, tf_t = _textbox(slide, mx, 0.92, cw, 0.64, name="收尾主标题")
+        add_run(_para(tf_t.paragraphs[0], line_spacing=1.18), title, theme.font_heading, 22.5, rgb(theme.light_text), bold=True)
+
+        add_hairline(slide, mx, 1.64, mx + cw, 1.64, theme.hairline_dark, sw=0.75, name="收尾标题底线")
+        add_hairline(slide, mx, 1.64, mx + 0.80, 1.64, theme.accent, sw=2.0, name="!!封面短强调线")
     else:
-        add_rect(slide, mx, 0.46, 0.10, 0.10, fill=theme.accent, name="!!品牌锚点块")
-        ex = mx + 0.20
+        _, tf_t = _textbox(slide, mx, 0.56, cw, 0.68, name="收尾主标题")
+        add_run(_para(tf_t.paragraphs[0], line_spacing=1.15), title, theme.font_heading, 24.0, rgb(theme.light_text), bold=True)
 
-    _, tf_e = _textbox(slide, ex, 0.42, 7.2, 0.24, name="收尾眉标")
-    pe = _para(tf_e.paragraphs[0], line_spacing=1.0)
-    add_run(pe, f"{part_tag}  ", theme.font_num, 10.0, rgb(theme.accent_on_dark), bold=True)
-    add_run(pe, f"|  {part_sub}", theme.font_body, 9.8, rgb(theme.light_sub))
-
-    _, tf_pg = _textbox(slide, SLIDE_W_IN - mx - 2.6, 0.42, 2.6, 0.24, name="收尾页码")
-    pp = _para(tf_pg.paragraphs[0], line_spacing=1.0, align=PP_ALIGN.RIGHT)
-    add_run(pp, f"{theme.brand_cn}   ", theme.font_body, 9.0, rgb(theme.light_muted))
-    add_run(pp, f"{page_idx:02d} / {total_pages:02d}", theme.font_num, 10.0, rgb(theme.light_text), bold=True)
-
-    add_hairline(slide, mx, 0.78, mx + cw, 0.78, theme.hairline_dark, sw=0.75, name="收尾页眉线")
-
-    _, tf_t = _textbox(slide, mx, 0.92, cw, 0.64, name="收尾主标题")
-    add_run(_para(tf_t.paragraphs[0], line_spacing=1.18), title, theme.font_heading, 22.5, rgb(theme.light_text), bold=True)
-
-    add_hairline(slide, mx, 1.64, mx + cw, 1.64, theme.hairline_dark, sw=0.75, name="收尾标题底线")
-    add_hairline(slide, mx, 1.64, mx + 0.80, 1.64, theme.accent, sw=2.0, name="!!封面短强调线")
+        add_hairline(slide, mx, 1.36, mx + cw, 1.36, theme.hairline_dark, sw=0.75, name="收尾标题底线")
+        add_hairline(slide, mx, 1.36, mx + 0.80, 1.36, theme.accent, sw=2.0, name="!!封面短强调线")
 
     # Timeline header
     _, tf_tl = _textbox(slide, mx, 1.88, 5.5, 0.28, name="时间轴标题")
@@ -1146,12 +1179,14 @@ def slide_timeline_closing(
         add_run(_para(tf_ct.add_paragraph(), line_spacing=1.45, space_before_pt=8 if idx == 0 else 4),
                 cline, theme.font_body, 9.6, rgb(theme.light_sub))
 
-    # Bottom footer
-    add_hairline(slide, mx, 6.72, mx + cw, 6.72, theme.hairline_dark, sw=0.5, name="!!封面底栏发丝线")
-    _, tf_fl = _textbox(slide, mx, 6.84, 7.5, 0.24, name="收尾左下标识")
-    add_run(_para(tf_fl.paragraphs[0], line_spacing=1.0), f"{theme.brand_cn}  ·  {theme.deck_title}", theme.font_body, 8.6, rgb(theme.light_muted))
-    _, tf_fr = _textbox(slide, SLIDE_W_IN - mx - 3.6, 6.84, 3.6, 0.24, name="收尾右下标识")
-    add_run(_para(tf_fr.paragraphs[0], line_spacing=1.0, align=PP_ALIGN.RIGHT), theme.footer_right, theme.font_body, 8.6, rgb(theme.light_muted))
+    # Bottom footer (suppressed by default for clean anti-AI canvas)
+    if theme.show_chrome:
+        add_hairline(slide, mx, 6.72, mx + cw, 6.72, theme.hairline_dark, sw=0.5, name="!!封面底栏发丝线")
+        _, tf_fl = _textbox(slide, mx, 6.84, 7.5, 0.24, name="收尾左下标识")
+        add_run(_para(tf_fl.paragraphs[0], line_spacing=1.0), f"{theme.brand_cn}  ·  {theme.deck_title}", theme.font_body, 8.6, rgb(theme.light_muted))
+        if theme.footer_right:
+            _, tf_fr = _textbox(slide, SLIDE_W_IN - mx - 3.6, 6.84, 3.6, 0.24, name="收尾右下标识")
+            add_run(_para(tf_fr.paragraphs[0], line_spacing=1.0, align=PP_ALIGN.RIGHT), theme.footer_right, theme.font_body, 8.6, rgb(theme.light_muted))
 
     _set_notes(slide, speaker_notes)
     return slide
@@ -1192,22 +1227,24 @@ def slide_section_divider(
     mx = theme.margin_x
     cw = SLIDE_W_IN - 2 * mx
 
-    add_rect(slide, mx, 0.56, 0.10, 0.10, fill=theme.accent, name="章节锚点色块")
-    _, tf_top = _textbox(slide, mx + 0.22, 0.51, 6.2, 0.24, name="章节顶部标识")
-    rt = add_run(_para(tf_top.paragraphs[0], line_spacing=1.0), f"{theme.brand_en}  ·  {section_en}", theme.font_mono, 9.5, rgb(txt_muted), bold=True)
-    _set_letter_spacing(rt, 90)
-    add_hairline(slide, mx, 0.90, mx + cw, 0.90, hl, sw=0.5, name="章节顶线")
+    if theme.show_chrome:
+        add_rect(slide, mx, 0.56, 0.10, 0.10, fill=theme.accent, name="章节锚点色块")
+        _, tf_top = _textbox(slide, mx + 0.22, 0.51, 6.2, 0.24, name="章节顶部标识")
+        rt = add_run(_para(tf_top.paragraphs[0], line_spacing=1.0), f"{theme.brand_en}  ·  {section_en}", theme.font_mono, 9.5, rgb(txt_muted), bold=True)
+        _set_letter_spacing(rt, 90)
+        add_hairline(slide, mx, 0.90, mx + cw, 0.90, hl, sw=0.5, name="章节顶线")
 
-    _, tf_num = _textbox(slide, mx, 1.38, 3.2, 1.85, name="章节大号编号")
+    _, tf_num = _textbox(slide, mx, 1.56, 3.2, 1.85, name="章节大号编号")
     add_run(_para(tf_num.paragraphs[0], line_spacing=0.95), section_num, theme.font_num, 96.0, rgb(acc), bold=True)
 
-    add_hairline(slide, mx, 3.42, mx + 0.95, 3.42, acc, sw=2.25, name="章节短强调线")
+    add_hairline(slide, mx, 3.58, mx + 0.95, 3.58, acc, sw=2.25, name="章节短强调线")
 
-    _, tf_t = _textbox(slide, mx, 3.68, 6.30, 1.32, name="章节大标题")
+    _, tf_t = _textbox(slide, mx, 3.84, 6.30, 1.48, name="章节大标题")
     add_run(_para(tf_t.paragraphs[0], line_spacing=1.15), title, theme.font_heading, 34.0, rgb(txt_main), bold=True)
 
-    _, tf_s = _textbox(slide, mx, 5.14, 6.15, 1.15, name="章节导语")
-    add_run(_para(tf_s.paragraphs[0], line_spacing=1.45), subtitle, theme.font_body, 11.5, rgb(txt_sub))
+    if theme.show_chrome and subtitle:
+        _, tf_s = _textbox(slide, mx, 5.26, 6.15, 1.15, name="章节导语")
+        add_run(_para(tf_s.paragraphs[0], line_spacing=1.45), subtitle, theme.font_body, 11.5, rgb(txt_sub))
 
     split_x = 7.45
     add_hairline(slide, split_x, 1.40, split_x, 6.38, hl, sw=0.75, name="章节左右中轴线")
@@ -1215,7 +1252,7 @@ def slide_section_divider(
     rx = split_x + 0.42
     rw = SLIDE_W_IN - mx - rx
     _, tf_ah = _textbox(slide, rx, 1.42, rw, 0.28, name="目录导航标题")
-    r_ah = add_run(_para(tf_ah.paragraphs[0], line_spacing=1.0), "CONTENTS  ·  章节导航", theme.font_mono, 9.2, rgb(txt_muted), bold=True)
+    r_ah = add_run(_para(tf_ah.paragraphs[0], line_spacing=1.0), "章节目录", theme.font_body, 10.5, rgb(txt_muted), bold=True)
     _set_letter_spacing(r_ah, 80)
 
     n_ag = min(6, len(agenda_items))
@@ -1231,9 +1268,10 @@ def slide_section_divider(
             add_run(pa, a_lbl, theme.font_heading if is_act else theme.font_body, 13.5 if is_act else 11.0,
                     rgb(txt_main if is_act else txt_muted), bold=is_act)
 
-    add_hairline(slide, mx, 6.78, mx + cw, 6.78, hl, sw=0.5, name="章节底线")
-    _, tf_f = _textbox(slide, mx, 6.90, cw, 0.24, name="章节页脚")
-    add_run(_para(tf_f.paragraphs[0], line_spacing=1.0), f"{theme.brand_cn}  ·  {theme.deck_title}", theme.font_body, 8.6, rgb(txt_muted))
+    if theme.show_chrome:
+        add_hairline(slide, mx, 6.78, mx + cw, 6.78, hl, sw=0.5, name="章节底线")
+        _, tf_f = _textbox(slide, mx, 6.90, cw, 0.24, name="章节页脚")
+        add_run(_para(tf_f.paragraphs[0], line_spacing=1.0), f"{theme.brand_cn}  ·  {theme.deck_title}", theme.font_body, 8.6, rgb(txt_muted))
 
     _set_notes(slide, speaker_notes)
     return slide

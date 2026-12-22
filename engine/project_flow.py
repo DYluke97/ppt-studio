@@ -4,7 +4,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
+import io
 import json
 import os
 import re
@@ -58,6 +60,7 @@ ACTIVE_STAGES = {
 
 DEFAULT_ORDER_RULES: dict[str, bool] = {
     "no_speaker_notes": True,
+    "no_header_chrome": True,
     "pure_chinese": True,
     "flat_copy": True,
     "no_duplication": True,
@@ -215,14 +218,15 @@ def render_outline_from_skeleton(skel: dict[str, Any], data: dict[str, Any]) -> 
 def format_iron_rules(data: dict[str, Any]) -> str:
     rules = {**DEFAULT_ORDER_RULES, **(data.get("rules") or {})}
     return "\n".join([
-        f"  1. **Speaker Notes**: {'Keep slide.notes_slide completely empty.' if rules.get('no_speaker_notes', True) else 'Write concise presenter notes as requested.'}",
-        f"  2. **Language Consistency**: {'Pure target language (no redundant decorative bilingual tails).' if rules.get('pure_chinese', True) else 'Bilingual subtitles permitted.'}",
-        f"  3. **Direct Anti-AI Copy**: {'Concise executive phrasing; avoid buzzwords and repetitive summary+detail templates.' if rules.get('flat_copy', True) else 'Clear professional copy.'}",
-        f"  4. **Single-Expression Discipline**: {'Never repeat chart/table data verbatim in adjacent bullets; avoid monotonous rounded card walls.' if rules.get('no_duplication', True) else 'Avoid redundant repetition.'}",
-        f"  5. **Zero Red Spellcheck Squiggles**: {'Call engine.craft_kit.strip_spellcheck_squiggles(pptx) before saving; keep core charts and tables native editable.' if rules.get('no_red_squiggles', True) else 'Keep charts and tables native editable.'}",
-        f"  6. **Static-First Media**: {'Zero embedded .mp4/.mov video files unless explicitly allowed.' if not rules.get('allow_video', False) else 'Lightweight video permitted.'}",
-        "  7. **Aesthetic Mastercraft**: Prioritize rich supporting imagery, golden-ratio asymmetry, light/shadow contrast, spatial layering, and crisp texture.",
-        "  8. **Pre-Archive Review Watermark**: All sample decks (`02_样稿/`) and pre-approval full/revision decks (`03_成稿/`, `04_修改记录/`) are automatically stamped with dual-contrast diagonal watermarks (PNG/JPG/PDF + sibling `*_水印预览版.pptx`) upon `gate`; clean watermark-free final PDF/PNGs are automatically re-exported on `deliver` (`S7_DELIVERED`).",
+        f"  1. **Zero AI Header Chrome (Highest Priority)**: {'Single clean main title only — NO subtitle stacked beneath main title, NO corner page-number badges (03/12, P03), NO top-left chapter/section eyebrow tags, and NO unrequested bottom footer bars.' if rules.get('no_header_chrome', True) else 'Header/page-number chrome permitted as requested.'}",
+        f"  2. **Speaker Notes**: {'Keep slide.notes_slide completely empty.' if rules.get('no_speaker_notes', True) else 'Write concise presenter notes as requested.'}",
+        f"  3. **Language Consistency**: {'Pure target language (no redundant decorative bilingual tails).' if rules.get('pure_chinese', True) else 'Bilingual subtitles permitted.'}",
+        f"  4. **Direct Anti-AI Copy**: {'Concise executive phrasing; avoid buzzwords and repetitive summary+detail templates.' if rules.get('flat_copy', True) else 'Clear professional copy.'}",
+        f"  5. **Single-Expression Discipline**: {'Never repeat chart/table data verbatim in adjacent bullets; avoid monotonous rounded card walls.' if rules.get('no_duplication', True) else 'Avoid redundant repetition.'}",
+        f"  6. **Zero Red Spellcheck Squiggles**: {'Call engine.craft_kit.strip_spellcheck_squiggles(pptx) before saving; keep core charts and tables native editable.' if rules.get('no_red_squiggles', True) else 'Keep charts and tables native editable.'}",
+        f"  7. **Static-First Media**: {'Zero embedded .mp4/.mov video files unless explicitly allowed.' if not rules.get('allow_video', False) else 'Lightweight video permitted.'}",
+        "  8. **Aesthetic Mastercraft**: Prioritize rich supporting imagery, golden-ratio asymmetry, light/shadow contrast, spatial layering, and crisp texture.",
+        "  9. **Pre-Archive Review Watermark**: All sample decks (`02_样稿/`) and pre-approval full/revision decks (`03_成稿/`, `04_修改记录/`) are automatically stamped with dual-contrast diagonal watermarks (PNG/JPG/PDF + sibling `*_水印预览版.pptx`) upon `gate`; clean watermark-free final PDF/PNGs are automatically re-exported on `deliver` (`S7_DELIVERED`).",
     ])
 
 
@@ -438,18 +442,18 @@ def save_skeleton(slug: str, skel_input: dict[str, Any]) -> tuple[Path, dict[str
     return proj_dir, data, saved
 
 
-def _audit_deck(pptx_path: Path, allow_video: bool = False) -> tuple[bool, str]:
+def _audit_deck(
+    pptx_path: Path,
+    allow_video: bool = False,
+    allow_chrome: bool = False,
+) -> tuple[bool, str]:
     from engine.precheck import run_precheck
 
-    result = run_precheck(pptx_path, allow_video=allow_video)
-    fails = result.get("fails") or []
-    warns = result.get("warns") or []
-    lines = [f"[PRECHECK] {pptx_path.name}: fails={len(fails)}, warns={len(warns)}"]
-    for item in fails:
-        lines.append(f"[FAIL] {item}")
-    for item in warns[:8]:
-        lines.append(f"[WARN] {item}")
-    return len(fails) == 0, "\n".join(lines)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = run_precheck(pptx_path, allow_video=allow_video, allow_chrome=allow_chrome)
+    report = buf.getvalue().strip()
+    return rc == 0 and "[FAIL]" not in report, report
 
 
 def run_quality_gate(
@@ -481,7 +485,8 @@ def run_quality_gate(
         pptxs = filter_master_pptxs(sample_dir.glob("*.pptx"))
         if not pptxs:
             return {"ok": False, "stage": stage, "report": f"[FAIL] No sample .pptx found in {sample_dir}"}
-        ok, report = _audit_deck(pptxs[-1], allow_video=allow_video)
+        allow_chrome = not bool((data.get("rules") or {}).get("no_header_chrome", True))
+        ok, report = _audit_deck(pptxs[-1], allow_video=allow_video, allow_chrome=allow_chrome)
         if not ok:
             return {"ok": False, "stage": stage, "report": report}
         wm_text = resolve_watermark_text("sample", watermark_text or str(data.get("watermark_text") or ""))
@@ -516,7 +521,8 @@ def run_quality_gate(
         pptxs = filter_master_pptxs(full_dir.glob("*.pptx"))
         if not pptxs:
             return {"ok": False, "stage": stage, "report": f"[FAIL] No full deck .pptx found in {full_dir}"}
-        ok, report = _audit_deck(pptxs[-1], allow_video=allow_video)
+        allow_chrome = not bool((data.get("rules") or {}).get("no_header_chrome", True))
+        ok, report = _audit_deck(pptxs[-1], allow_video=allow_video, allow_chrome=allow_chrome)
         if not ok:
             return {"ok": False, "stage": stage, "report": report}
         wm_text = resolve_watermark_text("review", watermark_text or str(data.get("watermark_text") or ""))
@@ -543,7 +549,8 @@ def run_quality_gate(
             target_wm_dir = full_dir
         if not pptxs:
             return {"ok": False, "stage": stage, "report": f"[FAIL] No revised .pptx found for round {rev}"}
-        ok, report = _audit_deck(pptxs[-1], allow_video=allow_video)
+        allow_chrome = not bool((data.get("rules") or {}).get("no_header_chrome", True))
+        ok, report = _audit_deck(pptxs[-1], allow_video=allow_video, allow_chrome=allow_chrome)
         if not ok:
             return {"ok": False, "stage": stage, "report": report}
         wm_text = resolve_watermark_text("review", watermark_text or str(data.get("watermark_text") or ""))

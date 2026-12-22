@@ -113,6 +113,152 @@ def _estimate_text_height_in(sh) -> tuple[float, float] | None:
     return (total_pt / 72.0, box_h_in)
 
 
+def _shape_font_stats(sh) -> tuple[float, list[tuple[float, str]]]:
+    """Return (max_font_pt, [(para_max_pt, para_text), ...]) for a shape with text_frame."""
+    paras: list[tuple[float, str]] = []
+    max_all = 0.0
+    if not getattr(sh, "has_text_frame", False):
+        return 0.0, paras
+    for p in sh.text_frame.paragraphs:
+        txt = (p.text or "").strip()
+        if not txt:
+            continue
+        p_pt = (p.font.size / EMU_PER_PT) if p.font.size else 0.0
+        for r in p.runs:
+            if (r.text or "").strip() and r.font.size:
+                p_pt = max(p_pt, r.font.size / EMU_PER_PT)
+        if p_pt <= 0.0:
+            p_pt = 12.0
+        max_all = max(max_all, p_pt)
+        paras.append((p_pt, txt))
+    return max_all, paras
+
+
+_PAGE_NUM_EXACT_RE = re.compile(
+    r"^(?:P?\d{1,2}\s*/\s*\d{1,2}|第\s*\d{1,2}\s*页(?:\s*/\s*共\s*\d{1,2}\s*页)?|P\d{2}|PAGE\s*\d{1,2})$",
+    re.IGNORECASE,
+)
+_PAGE_NUM_TAIL_RE = re.compile(
+    r"(?:\s|^)(?:0?\d{1,2}\s*/\s*\d{2}|第\s*\d{1,2}\s*页|P\d{2})\s*$",
+    re.IGNORECASE,
+)
+
+
+def _detect_slide_ai_chrome(
+    s_idx: int,
+    slide,
+    slide_w: float,
+    slide_h: float,
+) -> tuple[list[str], list[str], list[str]]:
+    """
+    Detect banned AI boilerplate chrome on a slide:
+    1. Page-number tags/badges in top/bottom corners (`03 / 12`, `第 3 页`, `P03`, etc.)
+    2. Top-left chapter/section eyebrow tags above the main title
+    3. Subtitles / explanatory lead lines stacked directly beneath the main title
+    """
+    pagenum_issues: list[str] = []
+    eyebrow_issues: list[str] = []
+    subtitle_issues: list[str] = []
+
+    items: list[dict] = []
+    for sh in slide.shapes:
+        if not getattr(sh, "has_text_frame", False):
+            continue
+        txt = sh.text_frame.text.strip()
+        if not txt:
+            continue
+        b = _box_in(sh)
+        max_pt, paras = _shape_font_stats(sh)
+        items.append({
+            "name": sh.name or "",
+            "name_l": (sh.name or "").lower(),
+            "b": b,
+            "w": b[2] - b[0],
+            "h": b[3] - b[1],
+            "max_pt": max_pt,
+            "paras": paras,
+            "txt": txt,
+            "shape_type": sh.shape_type,
+        })
+
+    if not items:
+        return pagenum_issues, eyebrow_issues, subtitle_issues
+
+    if s_idx == 1:
+        title_cands = [it for it in items if it["b"][1] < 3.60 and it["max_pt"] >= 24.0]
+        main_title = max(title_cands, key=lambda it: (it["max_pt"], -it["b"][1])) if title_cands else None
+    else:
+        top_title_cands = [it for it in items if it["b"][1] < 1.50 and it["max_pt"] >= 18.0 and it["w"] >= 3.2]
+        if top_title_cands:
+            main_title = min(top_title_cands, key=lambda it: (it["b"][1], -it["max_pt"]))
+        else:
+            fallback_cands = [it for it in items if it["b"][1] < 2.05 and it["max_pt"] >= 18.0 and it["w"] >= 3.2]
+            main_title = min(fallback_cands, key=lambda it: (it["b"][1], -it["max_pt"])) if fallback_cands else None
+
+    for it in items:
+        x1, y1, x2, y2 = it["b"]
+        in_top_or_bottom = (y1 < 1.05) or (y2 > slide_h - 0.95)
+        if not in_top_or_bottom:
+            continue
+        one_line = re.sub(r"\s+", " ", it["txt"]).strip()
+        name_hit = any(k in it["name_l"] for k in ("页码", "页号", "pagenum", "page_num", "page-num"))
+        text_hit = (
+            (len(one_line) <= 24 and bool(_PAGE_NUM_EXACT_RE.match(one_line)))
+            or (it["max_pt"] <= 13.5 and (x1 > slide_w * 0.55 or x1 < 2.2) and bool(_PAGE_NUM_TAIL_RE.search(one_line)))
+        )
+        if name_hit or text_hit:
+            pagenum_issues.append(f"P{s_idx:02d} `{it['name']}` (文本={one_line[:22]!r})")
+
+    for it in items:
+        if it is main_title:
+            continue
+        x1, y1, x2, y2 = it["b"]
+        one_line = re.sub(r"\s+", " ", it["txt"]).strip()
+        name_hit = any(k in it["name_l"] for k in ("眉标", "章节标", "章节顶部", "eyebrow", "kicker", "section_tag"))
+        geom_hit = (
+            main_title is not None
+            and y1 < 0.95
+            and x1 < 4.8
+            and it["h"] < 0.65
+            and it["max_pt"] <= 14.5
+            and y2 <= main_title["b"][1] + 0.14
+            and y1 < main_title["b"][1] - 0.12
+            and len(one_line) <= 36
+        )
+        if name_hit or geom_hit:
+            eyebrow_issues.append(f"P{s_idx:02d} `{it['name']}` (y={y1:.2f}\", 文本={one_line[:24]!r})")
+
+    if main_title is not None:
+        mt_x1, mt_y1, mt_x2, mt_y2 = main_title["b"]
+        if s_idx >= 2 and len(main_title["paras"]) >= 2:
+            p0_pt, _ = main_title["paras"][0]
+            p1_pt, p1_txt = main_title["paras"][1]
+            if p0_pt >= 19.0 and p1_pt <= 15.0 and p1_pt <= p0_pt * 0.74:
+                subtitle_issues.append(f"P{s_idx:02d} `{main_title['name']}` 主标题框内嵌套副标题 ({p1_pt:.0f}pt: {p1_txt[:22]!r})")
+
+        for it in items:
+            if it is main_title:
+                continue
+            x1, y1, x2, y2 = it["b"]
+            one_line = re.sub(r"\s+", " ", it["txt"]).strip()
+            name_hit = any(k in it["name_l"] for k in ("副标题", "定位说明", "标题说明", "章节导语", "subtitle", "lead"))
+            geom_hit = (
+                s_idx >= 2
+                and it["shape_type"] == 17
+                and y1 >= mt_y1 + 0.30
+                and y1 <= min(2.15, mt_y2 + 0.42)
+                and abs(x1 - mt_x1) <= 0.85
+                and it["w"] >= max(4.2, main_title["w"] * 0.42)
+                and it["h"] <= 0.72
+                and it["max_pt"] <= min(15.5, main_title["max_pt"] * 0.75)
+                and len(one_line) >= 6
+            )
+            if name_hit or geom_hit:
+                subtitle_issues.append(f"P{s_idx:02d} `{it['name']}` (y={y1:.2f}\", 文本={one_line[:24]!r})")
+
+    return pagenum_issues, eyebrow_issues, subtitle_issues
+
+
 def run_precheck(
     pptx_path: Path,
     preview_dir: Path | None = None,
@@ -121,6 +267,7 @@ def run_precheck(
     allow_video: bool = False,
     allow_footer: bool = False,
     allow_notes: bool = False,
+    allow_chrome: bool = False,
 ) -> int:
     prs = Presentation(str(pptx_path))
     slide_w = prs.slide_width / EMU_PER_IN
@@ -163,6 +310,9 @@ def run_precheck(
     all_fonts: set[str] = set()
     footer_issues: list[str] = []
     notes_issues: list[str] = []
+    pagenum_issues: list[str] = []
+    eyebrow_issues: list[str] = []
+    subtitle_issues: list[str] = []
     cover_chars = 0
     cover_nonempty_tbs = 0
 
@@ -242,6 +392,12 @@ def run_precheck(
                 slide_texts.append(nt)
                 if not allow_notes:
                     notes_issues.append(f"P{s_idx:02d} 存在备注/批注 ({len(nt)}字: {nt[:16]!r})")
+
+        if not allow_chrome:
+            pn_i, eb_i, sub_i = _detect_slide_ai_chrome(s_idx, slide, slide_w, slide_h)
+            pagenum_issues.extend(pn_i)
+            eyebrow_issues.extend(eb_i)
+            subtitle_issues.extend(sub_i)
         joined = "\n".join(slide_texts)
         for bw in AI_BUZZWORDS:
             if bw in joined:
@@ -317,6 +473,24 @@ def run_precheck(
     else:
         print(f"[PASS][NotesBan] 零 PPT 批注与下方演讲备注残留 (allow_notes={allow_notes})")
 
+    if not allow_chrome and pagenum_issues:
+        fails += 1
+        print("[FAIL][PageNumBadge] 铁律严禁放置页码签/角标页码（请删除页码标）: " + " | ".join(pagenum_issues[:6]))
+    else:
+        print(f"[PASS][PageNumBadge] 零多余页码签 (allow_chrome={allow_chrome})")
+
+    if not allow_chrome and eyebrow_issues:
+        fails += 1
+        print("[FAIL][TopLeftSection] 铁律严禁在左上角/标题上方放置章节标题或眉标: " + " | ".join(eyebrow_issues[:6]))
+    else:
+        print(f"[PASS][TopLeftSection] 零左上角章节眉标 (allow_chrome={allow_chrome})")
+
+    if not allow_chrome and subtitle_issues:
+        fails += 1
+        print("[FAIL][SubtitleUnderTitle] 铁律严禁在主标题下方堆砌副标题或导语说明: " + " | ".join(subtitle_issues[:6]))
+    else:
+        print(f"[PASS][SubtitleUnderTitle] 零主标题下方冗余副标题 (allow_chrome={allow_chrome})")
+
     # 4. Preview manifest font check + compact review sheet generation
     if preview_dir and preview_dir.exists():
         mf = preview_dir / "manifest.json"
@@ -348,6 +522,7 @@ def main() -> int:
     parser.add_argument("--allow-video", action="store_true", help="允许嵌入式视频")
     parser.add_argument("--allow-footer", action="store_true", help="显式允许底部页脚注释条（默认禁用）")
     parser.add_argument("--allow-notes", action="store_true", help="显式允许写入 PPT 备注/批注栏（默认硬禁）")
+    parser.add_argument("--allow-chrome", action="store_true", help="显式允许主标题下副标题/页码签/左上角章节标（默认硬禁）")
     args = parser.parse_args()
 
     return run_precheck(
@@ -358,6 +533,7 @@ def main() -> int:
         allow_video=args.allow_video,
         allow_footer=args.allow_footer,
         allow_notes=args.allow_notes,
+        allow_chrome=args.allow_chrome,
     )
 
 

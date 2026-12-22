@@ -219,6 +219,7 @@ def cmd_precheck(args: argparse.Namespace) -> int:
             preview_dir=Path(args.preview_dir).resolve() if args.preview_dir else None,
             sheet_out=Path(args.sheet_out).resolve() if args.sheet_out else None,
             allow_video=args.allow_video,
+            allow_chrome=getattr(args, "allow_chrome", False),
         )
     report = buf.getvalue().strip()
     _out(
@@ -485,6 +486,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_pc.add_argument("--preview-dir", default="")
     p_pc.add_argument("--sheet-out", default="")
     p_pc.add_argument("--allow-video", action="store_true")
+    p_pc.add_argument("--allow-chrome", action="store_true", help="Explicitly allow subtitle-under-title / page-number tags / top-left section eyebrows")
     p_pc.set_defaults(func=cmd_precheck)
 
     p_ex = sub.add_parser("export", help="Export .pptx safely to PDF, 144 DPI PNGs, and optional contact sheet")

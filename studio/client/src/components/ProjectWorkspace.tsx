@@ -651,6 +651,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                   <div className="rule-grid">
                     {(
                       [
+                        ['no_header_chrome', '禁主标副标题 / 禁页码签 / 禁左上角章节标'],
                         ['no_speaker_notes', 'PPT下方备注留空不写'],
                         ['pure_chinese', '纯中文（不加多余英文尾巴）'],
                         ['flat_copy', '扁平大白话（禁总分叠罗汉）'],

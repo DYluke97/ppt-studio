@@ -82,6 +82,7 @@ export interface DeckSkeleton {
 
 export interface OrderRules {
   no_speaker_notes: boolean;
+  no_header_chrome: boolean;
   pure_chinese: boolean;
   flat_copy: boolean;
   no_duplication: boolean;
@@ -91,6 +92,7 @@ export interface OrderRules {
 
 export const DEFAULT_ORDER_RULES: OrderRules = {
   no_speaker_notes: true,
+  no_header_chrome: true,
   pure_chinese: true,
   flat_copy: true,
   no_duplication: true,

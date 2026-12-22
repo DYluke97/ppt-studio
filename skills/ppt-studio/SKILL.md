@@ -38,6 +38,7 @@ Use this skill whenever asked to design, generate, review, or revise a commercia
 ## Ironclad Aesthetic & Anti-AI Rules
 
 - **Aesthetic Mastercraft**: Prioritize supporting imagery, golden-ratio asymmetry, light/shadow contrast, spatial layering, and tactile texture — never clutter slides with monotonous rounded-rectangle card walls.
+- **Zero AI Chrome (Clean Single-Title Canvas)**: Do NOT stack a subtitle/lead sentence directly underneath the main slide title, do NOT place page-number tags/badges (`03 / 12`, `第 3 页`, `P03`) in slide corners, do NOT place top-left chapter/section eyebrow badges (`01 · Section`), and do NOT add unrequested bottom footer bars.
 - **Empty Speaker Notes**: Keep `slide.notes_slide` blank unless explicitly requested.
 - **Single-Expression Principle**: Never repeat chart or table numbers verbatim in adjacent text bullets.
 - **Zero Static Video Bloat**: Never embed `.mp4` videos unless explicitly requested.

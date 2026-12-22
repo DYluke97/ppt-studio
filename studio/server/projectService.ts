@@ -47,6 +47,7 @@ const STAGE_LABELS: Record<string, string> = {
 
 const DEFAULT_RULES: OrderRules = {
   no_speaker_notes: true,
+  no_header_chrome: true,
   pure_chinese: true,
   flat_copy: true,
   no_duplication: true,
