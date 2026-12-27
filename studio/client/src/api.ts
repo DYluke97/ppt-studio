@@ -5,12 +5,15 @@ import type {
   OrderDetail,
   OrderRules,
   OrderSummary,
+  RunnerMode,
   StockCatalogResponse,
   StudioJob,
   StudioSseEvent,
   TemplateCatalogItem,
   TemplateMatchResult,
   TemplateSelection,
+  ToolkitItem,
+  ToolkitRouteResponse,
 } from '@shared/types';
 
 async function parseJson<T>(res: Response): Promise<T> {
@@ -69,6 +72,10 @@ export async function updateOrderApi(
     rules?: Partial<OrderRules>;
     preferredModel?: string;
     preferredEffort?: string;
+    runnerMode?: RunnerMode;
+    designCategory?: string;
+    designSpec?: string;
+    selectedToolkits?: string[];
   },
 ): Promise<OrderDetail> {
   const res = await parseJson<{ order: OrderDetail }>(
@@ -274,6 +281,25 @@ export async function matchTemplatesApi(query: string): Promise<TemplateMatchRes
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ query }),
+    }),
+  );
+}
+
+export async function fetchToolkits(): Promise<ToolkitItem[]> {
+  const res = await parseJson<{ toolkits: ToolkitItem[] }>(await fetch('/api/toolkits'));
+  return res.toolkits;
+}
+
+export async function routeUiDesignApi(
+  query: string,
+  target: 'ppt' | 'web' | 'design' = 'ppt',
+  namespace = '',
+): Promise<ToolkitRouteResponse> {
+  return parseJson(
+    await fetch('/api/toolkits/route', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, target, namespace }),
     }),
   );
 }

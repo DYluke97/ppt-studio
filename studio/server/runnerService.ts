@@ -6,6 +6,7 @@ import type {
   DeckSkeleton,
   OrcaLiveInfo,
   OrcaTranscriptResponse,
+  ProjectType,
   RunnerMode,
   RunnerStatusInfo,
 } from '@shared/types';
@@ -18,11 +19,16 @@ import {
   resolveOrcaCommand,
 } from './config';
 import { writeOrderSkeleton } from './skeletonHelper';
+import { formatToolkitsForPrompt } from './toolkitCatalog';
 
 const execFileAsync = promisify(execFile);
 
 export interface RunnerExecutionContext {
   slug: string;
+  projectType?: ProjectType;
+  designCategory?: string;
+  designSpec?: string;
+  selectedToolkits?: string[];
   client: string;
   topic: string;
   brief: string;
@@ -92,20 +98,29 @@ export function listRunnerStatuses(): RunnerStatusInfo[] {
 }
 
 export function buildStageAgentPrompt(ctx: RunnerExecutionContext): string {
+  const isDesign = ctx.projectType === 'design';
   const pagesHint =
-    ctx.samplePages && ctx.samplePages.length > 0
+    !isDesign && ctx.samplePages && ctx.samplePages.length > 0
       ? `（指定样稿页：${ctx.samplePages.map((p) => `第${p}页`).join('、')}）`
       : '';
+  const designMeta = isDesign
+    ? `\n视觉品类：${ctx.designCategory || '视觉设计'}${ctx.designSpec ? ` · 规格：${ctx.designSpec}` : ''}（免页面骨架，直出高保真视觉样稿）。`
+    : '';
+  const toolkitBlock = formatToolkitsForPrompt(ctx.selectedToolkits);
+  const toolkitSection = toolkitBlock ? `\n\n已挂载高审美工具包：\n${toolkitBlock}` : '';
   const feedbackBlock = ctx.feedback?.trim()
     ? `\n\n本轮补充要求 / 反馈意见：\n${ctx.feedback.trim()}`
     : '';
 
   return [
-    `请接管 PPT Studio 项目「${ctx.slug}」（客户/项目：${ctx.client}，主题：${ctx.topic}）。`,
-    `当前阶段：${ctx.stage}${pagesHint}。`,
+    `请接管 Design Studio ${isDesign ? '视觉设计' : 'PPT 演示'}项目「${ctx.slug}」（客户/项目：${ctx.client}，主题：${ctx.topic}）。`,
+    `当前阶段：${ctx.stage}${pagesHint}。${designMeta}`,
     `请先完整读取项目交接单：${ctx.handoffPath}`,
-    `并严格遵守交接单中的 02_skeleton.json、风格规范与去 AI 味质量门禁，完成后运行：`,
+    isDesign
+      ? `并按品类规格与高审美铁律直接制作视觉成品，完成后运行：`
+      : `并严格遵守交接单中的 02_skeleton.json、风格规范与去 AI 味质量门禁，完成后运行：`,
     `  python bin/ppt-studio.py gate ${ctx.slug} --json`,
+    toolkitSection,
     feedbackBlock,
   ]
     .filter(Boolean)
@@ -316,6 +331,10 @@ async function runOrcaAdapter(ctx: RunnerExecutionContext): Promise<RunnerExecut
   ];
   if (ctx.model?.trim()) {
     args.push('--model', ctx.model.trim());
+  }
+  const safeEffort = ctx.effort?.trim() === 'xhigh' ? 'high' : (ctx.effort?.trim() || '');
+  if (safeEffort) {
+    args.push('--effort', safeEffort);
   }
   ctx.onLog(`[orca] Launching agent via ${orcaCmd}...`);
   const { stdout } = await execFileAsync(orcaCmd, args, {

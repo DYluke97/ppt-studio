@@ -25,9 +25,11 @@ if hasattr(sys.stderr, "reconfigure"):
 
 from engine.config import (
     load_studio_config,
+    resolve_design_projects_dir,
     resolve_projects_dir,
     resolve_runtime_paths,
     resolve_templates_dir,
+    resolve_toolkits_dir,
 )
 from engine.craft_kit import (
     build_contact_sheet,
@@ -71,7 +73,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     payload = {
         "repoRoot": str(REPO_ROOT),
         "projectsDir": str(resolve_projects_dir()),
+        "designProjectsDir": str(resolve_design_projects_dir()),
         "templatesDir": str(resolve_templates_dir()),
+        "toolkitsDir": str(resolve_toolkits_dir()),
         "runtime": {k: (str(v) if v else None) for k, v in rt.items()},
         "pythonPackages": mods,
         "readyForDeckBuild": bool(mods["pptx"] and mods["PIL"] and mods["lxml"]),
@@ -100,6 +104,7 @@ def cmd_new(args: argparse.Namespace) -> int:
     rules = json.loads(Path(args.rules_json).read_text(encoding="utf-8")) if args.rules_json else None
     assets = Path(args.assets_dir) if args.assets_dir else None
 
+    toolkits = [x.strip() for x in (getattr(args, "toolkits", "") or "").replace("，", ",").split(",") if x.strip()]
     proj_dir, data = create_project(
         client=args.client,
         topic=args.topic,
@@ -110,6 +115,10 @@ def cmd_new(args: argparse.Namespace) -> int:
         template_selection=tpl,
         rules=rules,
         runner=args.runner,
+        project_type=getattr(args, "project_type", "ppt") or "ppt",
+        design_category=getattr(args, "design_category", "") or "",
+        design_spec=getattr(args, "design_spec", "") or "",
+        selected_toolkits=toolkits,
     )
     res = {
         "ok": True,
@@ -129,22 +138,47 @@ def cmd_new(args: argparse.Namespace) -> int:
 
 def cmd_list(args: argparse.Namespace) -> int:
     items = []
-    for proj_dir, data in discover_projects():
+    for proj_dir, data in discover_projects(getattr(args, "project_type", "all") or "all"):
         if not args.all and data.get("stage") == "S7_DELIVERED":
             continue
         items.append({
             "slug": data["slug"],
+            "projectType": data.get("project_type", "ppt"),
+            "designCategory": data.get("design_category", ""),
             "client": data.get("client", ""),
             "topic": data.get("topic", ""),
             "stage": data.get("stage", ""),
             "stageLabel": STAGE_LABELS.get(data.get("stage", ""), data.get("stage", "")),
             "revisionRound": data.get("revision_round", 0),
             "skeletonPages": data.get("skeleton_page_count", 0),
+            "selectedToolkits": data.get("selected_toolkits") or [],
             "orderDir": str(proj_dir),
             "updatedAt": data.get("updated_at", ""),
         })
     active_count = sum(1 for x in items if x["stage"] in ACTIVE_STAGES)
     _out({"activeCount": active_count, "projects": items}, True)
+    return 0
+
+
+def cmd_toolkits(args: argparse.Namespace) -> int:
+    from engine.ui_design_router import route_query
+
+    hits = route_query(
+        args.query or "",
+        target=args.target,
+        top_k=args.top,
+        namespace=args.site or "",
+    )
+    _out(
+        {
+            "ok": True,
+            "query": args.query or args.site or "",
+            "target": args.target,
+            "site": args.site or "all",
+            "hits": hits,
+        },
+        True,
+    )
     return 0
 
 
@@ -430,9 +464,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_init.add_argument("--json", action="store_true")
     p_init.set_defaults(func=cmd_init)
 
-    p_new = sub.add_parser("new", help="Create a new PPT project under projects/")
+    p_new = sub.add_parser("new", help="Create a new PPT or Visual Design project")
     p_new.add_argument("--client", required=True)
     p_new.add_argument("--topic", required=True)
+    p_new.add_argument("--type", dest="project_type", choices=["ppt", "design"], default="ppt", help="Workspace type: ppt (projects/) or design (design_projects/, skips skeleton)")
+    p_new.add_argument("--design-category", default="", help="Visual design category (e.g. 海报主视觉, 舞台KT展板, 包装瓶标)")
+    p_new.add_argument("--design-spec", default="", help="Dimensions, DPI, bleed, or print/export specification")
+    p_new.add_argument("--toolkits", default="", help="Comma-separated aesthetic toolkit IDs (e.g. ui-react-bits,ui-cult-ui)")
     p_new.add_argument("--slug", default="")
     p_new.add_argument("--brief", default="")
     p_new.add_argument("--brief-file", default="")
@@ -446,7 +484,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_ls = sub.add_parser("list", help="List projects (JSON)")
     p_ls.add_argument("--all", action="store_true", help="Include delivered archive projects")
+    p_ls.add_argument("--type", dest="project_type", choices=["all", "ppt", "design"], default="all")
     p_ls.set_defaults(func=cmd_list)
+
+    p_tk = sub.add_parser("toolkits", help="Search the 6 curated UI design sites (React Bits, Cult UI, Animate UI, Aceternity, Motion Primitives, Libraries.dev)")
+    p_tk.add_argument("--query", "-q", default="", help="Chinese or English visual/UI need")
+    p_tk.add_argument("--site", default="", help="Optional site namespace filter (@react-bits, @cult-ui, @animate-ui, @aceternity, @motion-primitives, libraries.dev)")
+    p_tk.add_argument("--target", choices=["ppt", "web", "motion"], default="ppt")
+    p_tk.add_argument("--top", type=int, default=8)
+    p_tk.set_defaults(func=cmd_toolkits)
 
     p_show = sub.add_parser("show", help="Show full details of a project")
     p_show.add_argument("slug")

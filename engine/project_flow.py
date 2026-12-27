@@ -21,6 +21,7 @@ from typing import Any
 from engine.config import (
     REPO_ROOT,
     resolve_cloud_archive_dir,
+    resolve_design_projects_dir,
     resolve_projects_dir,
     resolve_runtime_paths,
 )
@@ -80,15 +81,20 @@ def sanitize_part(raw: str) -> str:
     return clean
 
 
-def build_project_slug(client: str, topic: str, custom_slug: str = "") -> str:
+def build_project_slug(
+    client: str,
+    topic: str,
+    custom_slug: str = "",
+    project_type: str = "ppt",
+) -> str:
     today = dt.datetime.now().strftime("%Y-%m-%d")
-    projects_dir = resolve_projects_dir()
+    projects_dir = resolve_design_projects_dir() if project_type == "design" else resolve_projects_dir()
     projects_dir.mkdir(parents=True, exist_ok=True)
 
     if custom_slug.strip():
         stem = sanitize_part(custom_slug)
         if not stem:
-            stem = f"ppt-deck-{dt.datetime.now().strftime('%H%M')}"
+            stem = f"{'design' if project_type == 'design' else 'ppt'}-{dt.datetime.now().strftime('%H%M')}"
         base = stem[:72] if re.match(r"^(\d{4}-\d{2}-\d{2}_|\d{8}-)", stem) else f"{today}_{stem[:60]}"
     else:
         c = sanitize_part(client)
@@ -96,7 +102,7 @@ def build_project_slug(client: str, topic: str, custom_slug: str = "") -> str:
         if c and t:
             combined = t if (t == c or t.startswith(f"{c}-") or t.startswith(f"{c}_")) else f"{c}-{t}"
         else:
-            combined = c or t or f"ppt-deck-{dt.datetime.now().strftime('%H%M')}"
+            combined = c or t or f"{'design' if project_type == 'design' else 'ppt'}-{dt.datetime.now().strftime('%H%M')}"
         base = f"{today}_{combined[:52].rstrip(' .-_')}"
 
     candidate = base
@@ -128,24 +134,36 @@ def load_template_md(name: str, replacements: dict[str, str]) -> str:
     return text
 
 
-def discover_projects() -> list[tuple[Path, dict[str, Any]]]:
-    projects_dir = resolve_projects_dir()
-    if not projects_dir.exists():
-        return []
+def discover_projects(project_type: str = "all") -> list[tuple[Path, dict[str, Any]]]:
+    roots: list[tuple[Path, str]] = []
+    if project_type in ("all", "ppt"):
+        roots.append((resolve_projects_dir(), "ppt"))
+    if project_type in ("all", "design"):
+        roots.append((resolve_design_projects_dir(), "design"))
+
     found: list[tuple[Path, dict[str, Any]]] = []
-    for meta_file in sorted(projects_dir.glob("*/order.json")):
-        try:
-            data = json.loads(meta_file.read_text(encoding="utf-8"))
-            data.setdefault("slug", meta_file.parent.name)
-            found.append((meta_file.parent, data))
-        except Exception:
+    seen_dirs: set[Path] = set()
+    for root_dir, default_type in roots:
+        if not root_dir.exists():
             continue
+        for meta_file in sorted(root_dir.glob("*/order.json")):
+            parent = meta_file.parent.resolve()
+            if parent in seen_dirs:
+                continue
+            seen_dirs.add(parent)
+            try:
+                data = json.loads(meta_file.read_text(encoding="utf-8"))
+                data.setdefault("slug", meta_file.parent.name)
+                data.setdefault("project_type", default_type)
+                found.append((meta_file.parent, data))
+            except Exception:
+                continue
     found.sort(key=lambda pair: str(pair[1].get("updated_at") or ""), reverse=True)
     return found
 
 
 def find_project(slug: str) -> tuple[Path, dict[str, Any]]:
-    for proj_dir, data in discover_projects():
+    for proj_dir, data in discover_projects("all"):
         if data.get("slug") == slug or proj_dir.name == slug:
             return proj_dir, data
     raise FileNotFoundError(f"Project not found: {slug}")
@@ -256,8 +274,38 @@ def write_handoff(proj_dir: Path, data: dict[str, Any]) -> Path:
         if tpl.get("pptxPath"):
             tpl_lock += f"- **Template PPTX**: `{tpl['pptxPath']}`\n"
 
+    is_design = data.get("project_type") == "design"
+    if is_design:
+        if data.get("design_category"):
+            tpl_lock += f"- **Design Category**: `{data['design_category']}`\n"
+        if data.get("design_spec"):
+            tpl_lock += f"- **Dimensions & Print/Export Spec**: {data['design_spec']}\n"
+    selected_tks = data.get("selected_toolkits") or []
+    if selected_tks:
+        tpl_lock += f"- **Mounted Aesthetic Toolkits**: `{', '.join(str(x) for x in selected_tks)}`\n"
+
     picked = data.get("selected_sample_pages") or [1, 2, 3]
-    if stage == "S1_INTAKE_OUTLINE":
+    if is_design:
+        if stage == "S2_P1P2_SAMPLE":
+            next_action = (
+                f"1. Inspect `{proj_str}/{raw_name}/` & `{proj_str}/{assets_name}/` (Visual Design projects skip slide skeleton).\n"
+                f"2. Produce high-craft visual design draft(s) matching the category spec into `{proj_str}/{sample_name}/` (PNG/JPG/PDF/SVG).\n"
+                f"3. Visually verify every draft image and run `python \"{cli_script}\" gate \"{slug}\"`."
+            )
+        elif stage == "S4_FULL_DECK":
+            next_action = (
+                f"1. Lock the approved direction from `{proj_str}/{sample_name}/` and output full high-res deliverable(s) into `{proj_str}/{full_name}/`.\n"
+                f"2. Visually verify and run `python \"{cli_script}\" gate \"{slug}\"`."
+            )
+        elif stage == "S6_CLIENT_REVISION":
+            rev = int(data.get("revision_round", 1))
+            next_action = (
+                f"1. Read `{proj_str}/{rev_name}/第{rev}轮修改意见.md` and apply targeted visual revisions.\n"
+                f"2. Save updated deliverables into `{proj_str}/{rev_name}/第{rev}轮修改成稿/` and run `python \"{cli_script}\" gate \"{slug}\"`."
+            )
+        else:
+            next_action = f"Current stage: {STAGE_LABELS.get(stage, stage)}."
+    elif stage == "S1_INTAKE_OUTLINE":
         next_action = (
             f"1. Inspect `{proj_str}/{raw_name}/` and summarize facts in `{proj_str}/01_intake_brief.md`.\n"
             f"2. Generate structured slide skeleton JSON into `{proj_str}/02_skeleton.json` (fields: `version`, `title`, `targetPageCount`, `storyline`, `selectedSamplePages`, `slides`) and sync `02_outline.md`.\n"
@@ -335,27 +383,38 @@ def create_project(
     template_selection: dict[str, Any] | None = None,
     rules: dict[str, bool] | None = None,
     runner: str = "manual",
+    project_type: str = "ppt",
+    design_category: str = "",
+    design_spec: str = "",
+    selected_toolkits: list[str] | None = None,
 ) -> tuple[Path, dict[str, Any]]:
-    final_slug = build_project_slug(client, topic, slug)
-    proj_dir = (resolve_projects_dir() / final_slug).resolve()
+    ptype = "design" if project_type == "design" else "ppt"
+    final_slug = build_project_slug(client, topic, slug, project_type=ptype)
+    base_root = resolve_design_projects_dir() if ptype == "design" else resolve_projects_dir()
+    proj_dir = (base_root / final_slug).resolve()
     proj_dir.mkdir(parents=True, exist_ok=True)
     for sub in (DIR_RAW, DIR_ASSETS, DIR_SAMPLE, DIR_FULL, DIR_REVISIONS):
         (proj_dir / sub).mkdir(parents=True, exist_ok=True)
 
     merged_rules = {**DEFAULT_ORDER_RULES, **(rules or {})}
+    initial_stage = "S2_P1P2_SAMPLE" if ptype == "design" else "S1_INTAKE_OUTLINE"
     data: dict[str, Any] = {
         "slug": final_slug,
+        "project_type": ptype,
+        "design_category": design_category if ptype == "design" else "",
+        "design_spec": design_spec if ptype == "design" else "",
+        "selected_toolkits": list(selected_toolkits or []),
         "client": client,
         "topic": topic,
         "brief": brief,
-        "stage": "S1_INTAKE_OUTLINE",
+        "stage": initial_stage,
         "revision_round": 0,
         "style_lock": style or (template_selection.get("name", "") if template_selection else ""),
         "template_selection": template_selection,
         "rules": merged_rules,
         "skeleton_page_count": 0,
         "selected_sample_pages": [],
-        "storage_mode": "projects_direct",
+        "storage_mode": "design_projects_direct" if ptype == "design" else "projects_direct",
         "order_dir": str(proj_dir),
         "runner": runner,
         "worktree_id": None,
@@ -372,7 +431,7 @@ def create_project(
     repl = {"ORDER_SLUG": final_slug, "CLIENT_NAME": client, "TOPIC": topic, "UPDATED_AT": now_str()}
     if not (proj_dir / "01_intake_brief.md").exists():
         (proj_dir / "01_intake_brief.md").write_text(load_template_md("01_intake_brief.template.md", repl), encoding="utf-8")
-    if not (proj_dir / "02_outline.md").exists():
+    if ptype != "design" and not (proj_dir / "02_outline.md").exists():
         (proj_dir / "02_outline.md").write_text(load_template_md("02_outline.template.md", repl), encoding="utf-8")
     if brief:
         (proj_dir / DIR_RAW / "客户原始需求.md").write_text(
@@ -456,6 +515,19 @@ def _audit_deck(
     return rc == 0 and "[FAIL]" not in report, report
 
 
+DESIGN_DELIVERABLE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".pdf", ".svg", ".ai", ".psd", ".docx", ".html"}
+
+
+def _list_design_deliverables(target_dir: Path) -> list[Path]:
+    if not target_dir.exists():
+        return []
+    out: list[Path] = []
+    for p in sorted(target_dir.rglob("*")):
+        if p.is_file() and not p.name.startswith("~$") and p.suffix.lower() in DESIGN_DELIVERABLE_EXTS:
+            out.append(p)
+    return out
+
+
 def run_quality_gate(
     slug: str,
     allow_video: bool = False,
@@ -464,10 +536,15 @@ def run_quality_gate(
 ) -> dict[str, Any]:
     proj_dir, data = find_project(slug)
     stage = data.get("stage", "S1_INTAKE_OUTLINE")
+    is_design = data.get("project_type") == "design"
     if style_lock:
         data["style_lock"] = style_lock
 
     if stage == "S1_INTAKE_OUTLINE":
+        if is_design:
+            data["stage"] = "S2_P1P2_SAMPLE"
+            save_project(proj_dir, data)
+            return {"ok": True, "stage": data["stage"], "report": "[PASS] Visual design project skips skeleton and enters sample stage.", "order": data}
         skel_path = proj_dir / "02_skeleton.json"
         if not skel_path.exists():
             return {"ok": False, "stage": stage, "report": f"[FAIL] Missing {skel_path}"}
@@ -483,14 +560,20 @@ def run_quality_gate(
     if stage == "S2_P1P2_SAMPLE":
         sample_dir = resolve_subdir(proj_dir, DIR_SAMPLE, "03_sample_p1p2")
         pptxs = filter_master_pptxs(sample_dir.glob("*.pptx"))
-        if not pptxs:
+        if pptxs:
+            allow_chrome = not bool((data.get("rules") or {}).get("no_header_chrome", True))
+            ok, report = _audit_deck(pptxs[-1], allow_video=allow_video, allow_chrome=allow_chrome)
+            if not ok:
+                return {"ok": False, "stage": stage, "report": report}
+        elif is_design:
+            design_files = _list_design_deliverables(sample_dir)
+            if not design_files:
+                return {"ok": False, "stage": stage, "report": f"[FAIL] No visual design sample files found in {sample_dir}"}
+            report = f"[PASS] Visual design sample deliverables verified ({len(design_files)} file(s))."
+        else:
             return {"ok": False, "stage": stage, "report": f"[FAIL] No sample .pptx found in {sample_dir}"}
-        allow_chrome = not bool((data.get("rules") or {}).get("no_header_chrome", True))
-        ok, report = _audit_deck(pptxs[-1], allow_video=allow_video, allow_chrome=allow_chrome)
-        if not ok:
-            return {"ok": False, "stage": stage, "report": report}
         wm_text = resolve_watermark_text("sample", watermark_text or str(data.get("watermark_text") or ""))
-        wm_res = apply_review_watermarks_to_dir(sample_dir, wm_text, create_pptx_copy=True)
+        wm_res = apply_review_watermarks_to_dir(sample_dir, wm_text, create_pptx_copy=bool(pptxs))
         wm_line = (
             f"[WATERMARK] Sample review watermark applied ({wm_text}): "
             f"images_stamped={wm_res['images_stamped']}, pdfs_stamped={wm_res['pdfs_stamped']}, "
@@ -505,7 +588,7 @@ def run_quality_gate(
     if stage == "S3_WAIT_P1P2_APPROVAL":
         sample_dir = resolve_subdir(proj_dir, DIR_SAMPLE, "03_sample_p1p2")
         wm_text = resolve_watermark_text("sample", watermark_text or str(data.get("watermark_text") or ""))
-        wm_res = apply_review_watermarks_to_dir(sample_dir, wm_text, create_pptx_copy=True)
+        wm_res = apply_review_watermarks_to_dir(sample_dir, wm_text, create_pptx_copy=not is_design)
         data["watermarked"] = True
         save_project(proj_dir, data)
         return {
@@ -519,14 +602,20 @@ def run_quality_gate(
     if stage == "S4_FULL_DECK":
         full_dir = resolve_subdir(proj_dir, DIR_FULL, "04_full_deck")
         pptxs = filter_master_pptxs(full_dir.glob("*.pptx"))
-        if not pptxs:
+        if pptxs:
+            allow_chrome = not bool((data.get("rules") or {}).get("no_header_chrome", True))
+            ok, report = _audit_deck(pptxs[-1], allow_video=allow_video, allow_chrome=allow_chrome)
+            if not ok:
+                return {"ok": False, "stage": stage, "report": report}
+        elif is_design:
+            design_files = _list_design_deliverables(full_dir)
+            if not design_files:
+                return {"ok": False, "stage": stage, "report": f"[FAIL] No visual design deliverables found in {full_dir}"}
+            report = f"[PASS] Visual design full deliverables verified ({len(design_files)} file(s))."
+        else:
             return {"ok": False, "stage": stage, "report": f"[FAIL] No full deck .pptx found in {full_dir}"}
-        allow_chrome = not bool((data.get("rules") or {}).get("no_header_chrome", True))
-        ok, report = _audit_deck(pptxs[-1], allow_video=allow_video, allow_chrome=allow_chrome)
-        if not ok:
-            return {"ok": False, "stage": stage, "report": report}
         wm_text = resolve_watermark_text("review", watermark_text or str(data.get("watermark_text") or ""))
-        wm_res = apply_review_watermarks_to_dir(full_dir, wm_text, create_pptx_copy=True)
+        wm_res = apply_review_watermarks_to_dir(full_dir, wm_text, create_pptx_copy=bool(pptxs))
         wm_line = (
             f"[WATERMARK] Pre-archive review watermark applied ({wm_text}): "
             f"images_stamped={wm_res['images_stamped']}, pdfs_stamped={wm_res['pdfs_stamped']}, "
@@ -543,18 +632,28 @@ def run_quality_gate(
         rev_dir = resolve_subdir(rev_root, f"第{rev}轮修改成稿", f"r{rev}_deliverable")
         target_wm_dir = rev_dir
         pptxs = filter_master_pptxs(rev_dir.glob("*.pptx")) if rev_dir.exists() else []
-        if not pptxs:
+        if not pptxs and not is_design:
             full_dir = resolve_subdir(proj_dir, DIR_FULL, "04_full_deck")
             pptxs = filter_master_pptxs(full_dir.glob("*.pptx"))
             target_wm_dir = full_dir
-        if not pptxs:
+        if pptxs:
+            allow_chrome = not bool((data.get("rules") or {}).get("no_header_chrome", True))
+            ok, report = _audit_deck(pptxs[-1], allow_video=allow_video, allow_chrome=allow_chrome)
+            if not ok:
+                return {"ok": False, "stage": stage, "report": report}
+        elif is_design:
+            design_files = _list_design_deliverables(rev_dir) if rev_dir.exists() else []
+            if not design_files:
+                full_dir = resolve_subdir(proj_dir, DIR_FULL, "04_full_deck")
+                design_files = _list_design_deliverables(full_dir)
+                target_wm_dir = full_dir
+            if not design_files:
+                return {"ok": False, "stage": stage, "report": f"[FAIL] No revised visual design files found for round {rev}"}
+            report = f"[PASS] Visual design round {rev} deliverables verified ({len(design_files)} file(s))."
+        else:
             return {"ok": False, "stage": stage, "report": f"[FAIL] No revised .pptx found for round {rev}"}
-        allow_chrome = not bool((data.get("rules") or {}).get("no_header_chrome", True))
-        ok, report = _audit_deck(pptxs[-1], allow_video=allow_video, allow_chrome=allow_chrome)
-        if not ok:
-            return {"ok": False, "stage": stage, "report": report}
         wm_text = resolve_watermark_text("review", watermark_text or str(data.get("watermark_text") or ""))
-        wm_res = apply_review_watermarks_to_dir(target_wm_dir, wm_text, create_pptx_copy=True)
+        wm_res = apply_review_watermarks_to_dir(target_wm_dir, wm_text, create_pptx_copy=bool(pptxs))
         wm_line = (
             f"[WATERMARK] Round {rev} review watermark applied ({wm_text}): "
             f"images_stamped={wm_res['images_stamped']}, pdfs_stamped={wm_res['pdfs_stamped']}, "

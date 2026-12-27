@@ -139,7 +139,7 @@ PRESET_EDITORIAL_XUAN = ThemeConfig(
     font_body="Microsoft YaHei",
     font_num="Bahnschrift",
     font_mono="Consolas",
-    seal_char="雅",
+    seal_char="",
 )
 
 PRESET_SWISS_PRECISION = ThemeConfig(
@@ -163,13 +163,14 @@ PRESET_SWISS_PRECISION = ThemeConfig(
     hairline_dark="2A313D",
     table_head_bg="ECEFF4",
     table_alt_bg="FFFFFF",
-    font_heading="Microsoft YaHei",
+    font_heading="Noto Serif SC",
     font_body="Microsoft YaHei",
     font_num="Bahnschrift",
     font_mono="Consolas",
     seal_char="",
 )
 
+# DEPRECATED CLICHE PRESET (retained only for backward compatibility; prefer Swiss/Editorial/Avant-Garde palettes)
 PRESET_OBSIDIAN_GOLD = ThemeConfig(
     name="Obsidian Gold Executive",
     brand_cn="高定品牌",
@@ -223,7 +224,7 @@ PRESET_GOV_RED_GOLD = ThemeConfig(
     font_body="Microsoft YaHei",
     font_num="Bahnschrift",
     font_mono="Consolas",
-    seal_char="政",
+    seal_char="",
 )
 
 PRESET_MEDICAL_CLEAN = ThemeConfig(
@@ -335,7 +336,7 @@ PRESET_ACADEMIC_NAVY = ThemeConfig(
     font_body="Microsoft YaHei",
     font_num="Bahnschrift",
     font_mono="Consolas",
-    seal_char="研",
+    seal_char="",
 )
 
 STYLE_PRESETS: dict[str, ThemeConfig] = {

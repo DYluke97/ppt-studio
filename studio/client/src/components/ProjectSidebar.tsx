@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { Archive, ChevronDown, ChevronRight, FolderOpen, Plus, Search, Terminal } from 'lucide-react';
-import type { OrderSummary } from '@shared/types';
+import type { OrderSummary, ProjectType } from '@shared/types';
 import { mediaUrl } from '../api';
 
 interface ProjectSidebarProps {
+  workspaceType: ProjectType;
   orders: OrderSummary[];
   archivedProjects: OrderSummary[];
   selectedSlug: string | null;
@@ -29,12 +30,14 @@ function stageBadgeClass(stage: string): string {
 }
 
 export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
+  workspaceType,
   orders,
   archivedProjects,
   selectedSlug,
   onSelect,
   onStartNewProject,
 }) => {
+  const isDesignMode = workspaceType === 'design';
   const [query, setQuery] = useState('');
   // 历史归档单默认收起，保持首屏清爽
   const [showArchive, setShowArchive] = useState(false);
@@ -112,6 +115,9 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
 
         <div className="order-card-sub" style={{ marginTop: 2 }}>
           <span className={stageBadgeClass(o.stage)}>{o.stageLabel}</span>
+          {o.designCategory ? (
+            <span className="badge badge-design-cat">{o.designCategory}</span>
+          ) : null}
           {o.worktreeId ? (
             isWorkingCard ? (
               <span className="badge badge-working" title="正在执行制作任务">
@@ -137,6 +143,14 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
 
   return (
     <aside className="sidebar">
+      <div className={`sidebar-mode-banner ${isDesignMode ? 'design' : 'ppt'}`}>
+        <div style={{ fontWeight: 700, fontSize: 12.5 }}>
+          {isDesignMode ? '视觉设计工作台' : 'PPT 演示工作台'}
+        </div>
+        <div className="mono" style={{ fontSize: 10.5, opacity: 0.78 }}>
+          {isDesignMode ? 'design_projects/' : 'projects/'}
+        </div>
+      </div>
       <div className="sidebar-search">
         <div style={{ position: 'relative' }}>
           <Search
@@ -162,12 +176,12 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
       <div className="sidebar-scroll">
         <button
           type="button"
-          className={`sidebar-new-btn ${selectedSlug === null ? 'active' : ''}`}
+          className={`sidebar-new-btn ${selectedSlug === null ? 'active' : ''} ${isDesignMode ? 'design' : ''}`}
           onClick={onStartNewProject}
         >
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <Plus size={14} />
-            新建演示项目
+            {isDesignMode ? '新建视觉设计' : '新建演示项目'}
           </span>
           <span className="mono" style={{ fontSize: 10.5, opacity: 0.75 }}>
             NEW

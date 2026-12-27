@@ -1,10 +1,10 @@
 {
   "name": "@ppt-studio/workbench",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": false,
   "license": "MIT",
   "type": "module",
-  "description": "Open-source AI PPT workbench with HTTP REST + SSE API, pluggable Agent Runner Adapters, and React studio UI",
+  "description": "Open-source Design Studio (PPT + Visual Design Dual Workbench) with HTTP REST/SSE API, 6-site Aesthetic Toolkit Hub, pluggable Agent Runners, and React Atelier UI",
   "scripts": {
     "dev:server": "tsx watch server/index.ts",
     "dev:client": "vite",
@@ -15,6 +15,7 @@
   "dependencies": {
     "express": "^4.21.2",
     "lucide-react": "^0.487.0",
+    "motion": "^15.0.3",
     "multer": "^1.4.5-lts.1",
     "react": "18.3.1",
     "react-dom": "18.3.1",

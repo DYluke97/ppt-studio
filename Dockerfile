@@ -30,6 +30,8 @@ RUN pip3 install --no-cache-dir --break-system-packages -r requirements.txt
 # Copy source code
 COPY bin ./bin
 COPY engine ./engine
+COPY assets ./assets
+COPY templates ./templates
 COPY workflows ./workflows
 COPY skills ./skills
 COPY scripts ./scripts
@@ -43,7 +45,7 @@ RUN pnpm --dir studio run build
 RUN pnpm --dir mcp install --frozen-lockfile || pnpm --dir mcp install
 RUN pnpm --dir mcp run build
 
-RUN mkdir -p /app/projects /app/templates
+RUN mkdir -p /app/projects /app/design_projects /app/templates
 
 EXPOSE 4830
 

@@ -22,6 +22,7 @@ export interface StudioFileConfig {
   host?: string;
   apiToken?: string;
   projectsDir?: string;
+  designProjectsDir?: string;
   templatesDir?: string;
   stockAssetsDir?: string;
   fontsDir?: string;
@@ -68,6 +69,11 @@ export const PROJECTS_ROOT = resolveRepoRelative(
   process.env.PPT_STUDIO_PROJECTS_DIR || FILE_CONFIG.projectsDir,
   'projects',
 );
+export const DESIGN_PROJECTS_ROOT = resolveRepoRelative(
+  process.env.PPT_STUDIO_DESIGN_PROJECTS_DIR || FILE_CONFIG.designProjectsDir,
+  'design_projects',
+);
+export const TOOLKITS_ASSETS_ROOT = path.join(REPO_ROOT, 'assets', 'toolkits');
 export const TEMPLATES_ROOT = resolveRepoRelative(
   process.env.PPT_STUDIO_TEMPLATES_DIR || FILE_CONFIG.templatesDir,
   'templates',
@@ -211,13 +217,14 @@ export function buildChildEnv(extra?: Record<string, string>): NodeJS.ProcessEnv
     PYTHONIOENCODING: 'utf-8',
     PPT_STUDIO_ROOT: REPO_ROOT,
     PPT_STUDIO_PROJECTS_DIR: PROJECTS_ROOT,
+    PPT_STUDIO_DESIGN_PROJECTS_DIR: DESIGN_PROJECTS_ROOT,
     PPT_STUDIO_TEMPLATES_DIR: TEMPLATES_ROOT,
     ...(extra || {}),
   };
 }
 
 export function getAllowedMediaRoots(): string[] {
-  const roots = [REPO_ROOT, PROJECTS_ROOT, TEMPLATES_ROOT];
+  const roots = [REPO_ROOT, PROJECTS_ROOT, DESIGN_PROJECTS_ROOT, TEMPLATES_ROOT, TOOLKITS_ASSETS_ROOT];
   if (STOCK_ASSETS_ROOT) roots.push(STOCK_ASSETS_ROOT);
   if (ARCHIVE_BACKUP_ROOT) roots.push(ARCHIVE_BACKUP_ROOT);
   return Array.from(new Set(roots.map((r) => path.resolve(r))));

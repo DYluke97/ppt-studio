@@ -21,6 +21,8 @@ ppt-studio.config.json
 projects/*
 !projects/.gitkeep
 !projects/demo-*/
+design_projects/*
+!design_projects/README.md
 wt-*/
 order-*/
 

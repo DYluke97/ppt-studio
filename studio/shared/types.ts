@@ -1,3 +1,33 @@
+export type ProjectType = 'ppt' | 'design';
+
+export type StudioTab = 'hub' | 'ppt' | 'design' | 'toolkits' | 'templates' | 'assets';
+
+export const DESIGN_CATEGORIES = [
+  '海报主视觉',
+  '舞台KT展板',
+  '车身广告',
+  '包装瓶标',
+  '模特与写真卡',
+  '电商Banner',
+  '品牌VI与Logo',
+  '宣传折页与画册',
+  '网页视觉与H5',
+  'Word报告精排',
+] as const;
+
+export const DESIGN_CATEGORY_SPECS: Record<string, string> = {
+  海报主视觉: '竖版 3:4 或 1080×1920px / 印刷 CMYK 300DPI + 3mm 出血，3 秒抓重点大字标题',
+  舞台KT展板: '主舞台两侧严格镜像对称 (L1↔R1..L4↔R4) + 高低错落 + 防反光哑膜 + 150DPI CMYK',
+  车身广告: '实车尺寸 1:1 避让门缝/拉手/轮眉，左侧文字严禁镜像翻转，官方高清 Logo 零水印',
+  包装瓶标: '净尺寸 +3mm 出血/刀模/CMYK + 小字 K100 单色黑 + 法规配料文本 100% 校验',
+  模特与写真卡: '竖版大留白画册构图，单版精选 2-3 图，护头裁切，≤2 中文字体，216DPI 无水印终版',
+  电商Banner: '1920×680 或 750×1200 高转化视觉，主体占比 55%+，价格/卖点层级清晰',
+  品牌VI与Logo: '矢量 SVG + 透明 PNG + 反白/单色规范 + 应用样机（名片/包装/门头）',
+  宣传折页与画册: 'CMYK 300DPI + 3mm 出血，非对称编辑网格与跨页视觉节奏',
+  网页视觉与H5: '1440px 桌面 / 390px 移动双端高保真视觉或可交互单页 HTML',
+  Word报告精排: '先做前 10% 精排样板确认，严谨标题样式体系与图表编号自动校验',
+};
+
 export type OrderStage =
   | 'S1_INTAKE_OUTLINE'
   | 'S1B_WAIT_SKELETON_APPROVAL'
@@ -107,6 +137,16 @@ export const STUDIO_MODEL_OPTIONS = [
     hint: '未指定时使用 ppt-studio.config.json 或 OPENAI_MODEL / CLI Agent 默认模型',
   },
   {
+    value: 'gemini-helium',
+    label: 'Gemini Helium（高速主力 · 推荐高档）',
+    hint: '适合全本成稿、视觉设计样稿与高频定点精修（ORCA CLI 支持 low/medium/high）',
+  },
+  {
+    value: 'gemini-4-neon',
+    label: 'Gemini 4 Neon（高端视觉 · 复杂排版）',
+    hint: '适合高审美定调、复杂图表与多模态 144 DPI 视觉审查',
+  },
+  {
     value: 'claude-sonnet-4-6',
     label: 'Claude Sonnet（均衡规划与代码生成）',
     hint: '适合大多数商务汇报骨架拆解与 python-pptx 排版',
@@ -115,11 +155,6 @@ export const STUDIO_MODEL_OPTIONS = [
     value: 'gpt-5',
     label: 'GPT-5 / OpenAI 兼容模型',
     hint: '适合 Direct API 与 Codex CLI 链路',
-  },
-  {
-    value: 'gemini-2.5-pro',
-    label: 'Gemini Pro（多模态看图自检）',
-    hint: '适合结合 144 DPI 预览图做视觉审查与版式精修',
   },
   {
     value: 'deepseek-chat',
@@ -132,8 +167,20 @@ export const STUDIO_EFFORT_OPTIONS = [
   { value: '', label: '默认推理强度' },
   { value: 'low', label: '低（极速响应）' },
   { value: 'medium', label: '中（速度与质量均衡）' },
-  { value: 'high', label: '高（深度精雕）' },
+  { value: 'high', label: '高（深度精雕 · CLI 最高档）' },
 ] as const;
+
+export function isEffortAllowedForModel(_model: string, effort: string): boolean {
+  if (effort === 'xhigh') return false;
+  return true;
+}
+
+export function resolveEffortOnModelChange(nextModel: string, prevEffort: string): string {
+  if (!nextModel) return '';
+  if (nextModel === 'gemini-helium') return 'high';
+  if (prevEffort === 'xhigh') return 'high';
+  return prevEffort;
+}
 
 export type TemplateCategory =
   | 'curated_luxury'
@@ -212,8 +259,64 @@ export interface OrcaLiveInfo {
   comment?: string;
 }
 
+export type ToolkitCategory =
+  | 'ui_site'
+  | 'web_study'
+  | 'render_3d'
+  | 'typography'
+  | 'image_gpu';
+
+export interface ToolkitItem {
+  id: string;
+  name: string;
+  badge: string;
+  category: ToolkitCategory;
+  categoryLabel: string;
+  tagline: string;
+  description: string;
+  supports: ProjectType[];
+  capabilities: string[];
+  howItWorks: string;
+  promptDirective: string;
+  cliCommand?: string;
+  previewImages: string[];
+  status: 'ready' | 'degraded';
+  statusLabel: string;
+  statsLabel?: string;
+  interactiveType?: 'ui_router';
+  siteNamespace?: string;
+  siteUrl?: string;
+  sampleComponents?: string[];
+  tags: string[];
+}
+
+export interface ToolkitRouteHit {
+  namespace: string;
+  site: string;
+  name: string;
+  ref: string;
+  title?: string;
+  description: string;
+  install: string;
+  score: number;
+  usage?: string;
+  matched?: string[];
+  source_kind?: string;
+}
+
+export interface ToolkitRouteResponse {
+  query: string;
+  target: string;
+  hits: ToolkitRouteHit[];
+}
+
 export interface OrderSummary {
   slug: string;
+  projectType: ProjectType;
+  designCategory?: string;
+  designSpec?: string;
+  selectedToolkits?: string[];
+  storageRootLabel?: string;
   client: string;
   topic: string;
   stage: OrderStage;

@@ -63,16 +63,34 @@ const TOOLS: McpToolDef[] = [
   {
     name: 'ppt_create_project',
     description:
-      'Create a new PPT project workspace under projects/ with structured folders, order.json, and HANDOFF.md.',
+      'Create a new PPT (projects/) or Visual Design (design_projects/, skips skeleton) workspace with order.json and HANDOFF.md.',
     inputSchema: {
       type: 'object',
       required: ['client', 'topic'],
       properties: {
         client: { type: 'string', description: 'Client, team, or organization name' },
-        topic: { type: 'string', description: 'Presentation title or topic' },
+        topic: { type: 'string', description: 'Presentation or visual design title/topic' },
+        projectType: {
+          type: 'string',
+          enum: ['ppt', 'design'],
+          description: 'Workspace type: ppt (projects/) or design (design_projects/, skips slide skeleton)',
+        },
+        designCategory: {
+          type: 'string',
+          description: 'Optional visual design category (e.g. 海报主视觉, 舞台KT展板, 包装瓶标, 车身广告)',
+        },
+        designSpec: {
+          type: 'string',
+          description: 'Optional dimensions, DPI, bleed, or print/export specifications',
+        },
+        selectedToolkits: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Optional aesthetic toolkit IDs to mount (e.g. ["ui-react-bits", "ui-cult-ui"])',
+        },
         slug: { type: 'string', description: 'Optional custom folder slug' },
         brief: { type: 'string', description: 'Requirements brief, target audience, and constraints' },
-        style: { type: 'string', description: 'Optional style preset ID (e.g. swiss_precision, obsidian_gold)' },
+        style: { type: 'string', description: 'Optional style preset ID (e.g. swiss_precision, editorial_xuan)' },
         runner: {
           type: 'string',
           enum: ['manual', 'cli-agent', 'direct-api', 'orca'],
@@ -170,6 +188,27 @@ const TOOLS: McpToolDef[] = [
       },
     },
   },
+  {
+    name: 'design_route_toolkits',
+    description:
+      '0-Token precision router across the 6 curated UI design sites (React Bits, Cult UI, Animate UI, Aceternity UI, Motion Primitives, Libraries.dev).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Chinese or English visual/UI need (e.g. "液态金属 纹理卡片")' },
+        site: {
+          type: 'string',
+          description: 'Optional site filter (@react-bits, @cult-ui, @animate-ui, @aceternity, @motion-primitives, libraries.dev)',
+        },
+        target: {
+          type: 'string',
+          enum: ['ppt', 'web', 'motion'],
+          description: 'Delivery target (default: ppt)',
+        },
+        top: { type: 'number', description: 'Max recommendations (default: 6)' },
+      },
+    },
+  },
 ];
 
 async function tryApi<T>(
@@ -234,10 +273,18 @@ async function executeTool(name: string, args: Record<string, unknown>): Promise
       const client = String(args.client || '').trim();
       const topic = String(args.topic || '').trim();
       if (!client || !topic) throw new Error('client and topic are required');
+      const projectType = args.projectType === 'design' ? 'design' : 'ppt';
+      const selectedToolkits = Array.isArray(args.selectedToolkits)
+        ? args.selectedToolkits.map(String)
+        : [];
 
       const apiRes = await tryApi('POST', '/api/orders', {
         client,
         topic,
+        projectType,
+        designCategory: args.designCategory ? String(args.designCategory) : '',
+        designSpec: args.designSpec ? String(args.designSpec) : '',
+        selectedToolkits,
         slug: args.slug ? String(args.slug) : '',
         brief: args.brief ? String(args.brief) : '',
         style: args.style ? String(args.style) : '',
@@ -246,7 +293,10 @@ async function executeTool(name: string, args: Record<string, unknown>): Promise
       });
       if (apiRes.ok) return apiRes.data;
 
-      const cliArgs = ['new', '--client', client, '--topic', topic, '--json'];
+      const cliArgs = ['new', '--client', client, '--topic', topic, '--type', projectType, '--json'];
+      if (args.designCategory) cliArgs.push('--design-category', String(args.designCategory));
+      if (args.designSpec) cliArgs.push('--design-spec', String(args.designSpec));
+      if (selectedToolkits.length > 0) cliArgs.push('--toolkits', selectedToolkits.join(','));
       if (args.slug) cliArgs.push('--slug', String(args.slug));
       if (args.style) cliArgs.push('--style', String(args.style));
       if (args.runner) cliArgs.push('--runner', String(args.runner));
@@ -344,6 +394,23 @@ async function executeTool(name: string, args: Record<string, unknown>): Promise
       return runCli(['deliver', slug]);
     }
 
+    case 'design_route_toolkits': {
+      const query = String(args.query || '').trim();
+      const site = String(args.site || '').trim();
+      const target = String(args.target || 'ppt').trim();
+      const top = Number(args.top || 6);
+      const apiRes = await tryApi('POST', '/api/toolkits/route', {
+        query,
+        target,
+        namespace: site,
+      });
+      if (apiRes.ok) return apiRes.data;
+      const cliArgs = ['toolkits', '--target', target, '--top', String(top)];
+      if (query) cliArgs.push('--query', query);
+      if (site) cliArgs.push('--site', site);
+      return runCli(cliArgs);
+    }
+
     default:
       throw new Error(`Unknown tool: ${name}`);
   }
@@ -371,8 +438,8 @@ async function handleMessage(msg: JsonRpcRequest): Promise<void> {
             tools: {},
           },
           serverInfo: {
-            name: 'ppt-studio-mcp',
-            version: '1.0.0',
+            name: 'design-studio-mcp',
+            version: '2.0.0',
           },
         },
       });

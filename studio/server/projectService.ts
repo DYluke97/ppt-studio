@@ -11,6 +11,7 @@ import type {
   OrderRules,
   OrderStage,
   OrderSummary,
+  ProjectType,
   RevisionRoundInfo,
   RunnerMode,
   SessionEntry,
@@ -21,6 +22,7 @@ import {
   buildChildEnv,
   CLI_SCRIPT,
   DEFAULT_RUNNER_MODE,
+  DESIGN_PROJECTS_ROOT,
   ensureSafeTempDir,
   pickOrderSubdir,
   PROJECTS_ROOT,
@@ -57,6 +59,10 @@ const DEFAULT_RULES: OrderRules = {
 
 interface RawOrderJson {
   slug: string;
+  project_type?: ProjectType;
+  design_category?: string;
+  design_spec?: string;
+  selected_toolkits?: string[];
   client: string;
   topic: string;
   brief?: string;
@@ -252,44 +258,55 @@ interface DiscoveredRecord {
 
 function discoverAllRecords(): { active: DiscoveredRecord[]; archived: DiscoveredRecord[] } {
   fs.mkdirSync(PROJECTS_ROOT, { recursive: true });
+  fs.mkdirSync(DESIGN_PROJECTS_ROOT, { recursive: true });
   const active: DiscoveredRecord[] = [];
   const archived: DiscoveredRecord[] = [];
 
-  for (const entry of fs.readdirSync(PROJECTS_ROOT, { withFileTypes: true })) {
-    if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
-    const projDir = path.join(PROJECTS_ROOT, entry.name);
-    const orderJsonPath = path.join(projDir, 'order.json');
-    if (fs.existsSync(orderJsonPath)) {
-      try {
-        const data = JSON.parse(fs.readFileSync(orderJsonPath, 'utf-8')) as RawOrderJson;
-        const slug = data.slug || entry.name;
-        const stage = data.stage || 'S1_INTAKE_OUTLINE';
-        if (stage !== 'S7_DELIVERED') {
-          active.push({ orderDir: projDir, data: { ...data, slug, stage }, source: 'order' });
-        } else {
-          archived.push({
-            orderDir: projDir,
-            data: { ...data, slug, stage: 'S7_DELIVERED' },
-            source: 'archive',
-          });
+  const roots: Array<{ dir: string; defaultType: ProjectType }> = [
+    { dir: PROJECTS_ROOT, defaultType: 'ppt' },
+    { dir: DESIGN_PROJECTS_ROOT, defaultType: 'design' },
+  ];
+
+  for (const rootInfo of roots) {
+    if (!fs.existsSync(rootInfo.dir)) continue;
+    for (const entry of fs.readdirSync(rootInfo.dir, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+      const projDir = path.join(rootInfo.dir, entry.name);
+      const orderJsonPath = path.join(projDir, 'order.json');
+      if (fs.existsSync(orderJsonPath)) {
+        try {
+          const data = JSON.parse(fs.readFileSync(orderJsonPath, 'utf-8')) as RawOrderJson;
+          const slug = data.slug || entry.name;
+          const stage = data.stage || (rootInfo.defaultType === 'design' ? 'S2_P1P2_SAMPLE' : 'S1_INTAKE_OUTLINE');
+          const project_type: ProjectType = data.project_type === 'design' || rootInfo.defaultType === 'design' ? 'design' : 'ppt';
+          if (stage !== 'S7_DELIVERED') {
+            active.push({ orderDir: projDir, data: { ...data, slug, stage, project_type }, source: 'order' });
+          } else {
+            archived.push({
+              orderDir: projDir,
+              data: { ...data, slug, stage: 'S7_DELIVERED', project_type },
+              source: 'archive',
+            });
+          }
+        } catch {
+          // skip invalid order.json
         }
-      } catch {
-        // skip invalid order.json
+      } else {
+        const st = fs.statSync(projDir);
+        archived.push({
+          orderDir: projDir,
+          data: {
+            slug: entry.name,
+            project_type: rootInfo.defaultType,
+            client: entry.name,
+            topic: entry.name,
+            stage: 'S7_DELIVERED',
+            created_at: st.birthtime.toISOString().slice(0, 16).replace('T', ' '),
+            updated_at: st.mtime.toISOString().slice(0, 16).replace('T', ' '),
+          },
+          source: 'archive',
+        });
       }
-    } else {
-      const st = fs.statSync(projDir);
-      archived.push({
-        orderDir: projDir,
-        data: {
-          slug: entry.name,
-          client: entry.name,
-          topic: entry.name,
-          stage: 'S7_DELIVERED',
-          created_at: st.birthtime.toISOString().slice(0, 16).replace('T', ' '),
-          updated_at: st.mtime.toISOString().slice(0, 16).replace('T', ' '),
-        },
-        source: 'archive',
-      });
     }
   }
   return { active, archived };
@@ -323,8 +340,14 @@ function toSummary(
     orcaMap.get(path.resolve(orderDir).toLowerCase()) ||
     null;
 
+  const projectType: ProjectType = data.project_type === 'design' ? 'design' : 'ppt';
   return {
     slug: data.slug,
+    projectType,
+    designCategory: data.design_category || '',
+    designSpec: data.design_spec || '',
+    selectedToolkits: Array.isArray(data.selected_toolkits) ? data.selected_toolkits : [],
+    storageRootLabel: projectType === 'design' ? 'design_projects/' : 'projects/',
     client: data.client || data.slug,
     topic: data.topic || data.slug,
     stage,
@@ -453,6 +476,10 @@ export async function getOrderDetail(slug: string): Promise<OrderDetail> {
 
 export interface CreateOrderInput {
   slug?: string;
+  projectType?: ProjectType;
+  designCategory?: string;
+  designSpec?: string;
+  selectedToolkits?: string[];
   client: string;
   topic: string;
   brief: string;
@@ -471,11 +498,21 @@ export async function createOrderFlow(
 ): Promise<{ order: OrderDetail; job: StudioJob }> {
   const tempDir = ensureSafeTempDir();
   const tmpId = crypto.randomUUID().slice(0, 8);
-  const args = ['new', '--client', input.client, '--topic', input.topic, '--json'];
+  const projectType: ProjectType = input.projectType === 'design' ? 'design' : 'ppt';
+  const args = ['new', '--client', input.client, '--topic', input.topic, '--type', projectType, '--json'];
   const runnerMode: RunnerMode = input.runnerMode || DEFAULT_RUNNER_MODE;
   args.push('--runner', runnerMode);
   if (input.slug?.trim()) args.push('--slug', input.slug.trim());
   if (input.style?.trim()) args.push('--style', input.style.trim());
+  if (projectType === 'design' && input.designCategory?.trim()) {
+    args.push('--design-category', input.designCategory.trim());
+  }
+  if (projectType === 'design' && input.designSpec?.trim()) {
+    args.push('--design-spec', input.designSpec.trim());
+  }
+  if (input.selectedToolkits && input.selectedToolkits.length > 0) {
+    args.push('--toolkits', input.selectedToolkits.join(','));
+  }
 
   const cleanupPaths: string[] = [];
   if (input.brief?.trim()) {
@@ -499,7 +536,7 @@ export async function createOrderFlow(
 
   const job = createJob(input.slug || 'new-project', 'new');
   try {
-    pushJobLog(job, `正在创建项目目录 (${input.client} / ${input.topic})...`);
+    pushJobLog(job, `正在创建${projectType === 'design' ? '视觉设计' : 'PPT'}项目目录 (${input.client} / ${input.topic})...`);
     const { parsed } = await runCliJson<{ slug: string; orderDir: string; handoffPath: string }>(
       args,
       (line) => pushJobLog(job, line),
@@ -511,7 +548,7 @@ export async function createOrderFlow(
     if (fs.existsSync(orderJsonPath)) {
       const raw = JSON.parse(fs.readFileSync(orderJsonPath, 'utf-8')) as RawOrderJson;
       if (input.model) raw.preferred_model = input.model;
-      if (input.effort) raw.preferred_effort = input.effort;
+      if (input.effort) raw.preferred_effort = input.effort === 'xhigh' ? 'high' : input.effort;
       raw.runner = runnerMode;
       fs.writeFileSync(orderJsonPath, JSON.stringify(raw, null, 2), 'utf-8');
     }
@@ -524,13 +561,18 @@ export async function createOrderFlow(
       pushJobLog(job, `已写入 ${input.uploadedFiles.length} 个原始素材文件到 00_客户原稿/`);
     }
 
+    const initialStage = projectType === 'design' ? 'S2_P1P2_SAMPLE' : 'S1_INTAKE_OUTLINE';
     if (input.autoLaunch) {
       const runRes = await dispatchRunner({
         slug,
+        projectType,
+        designCategory: input.designCategory,
+        designSpec: input.designSpec,
+        selectedToolkits: input.selectedToolkits,
         client: input.client,
         topic: input.topic,
         brief: input.brief,
-        stage: 'S1_INTAKE_OUTLINE',
+        stage: initialStage,
         orderDir: parsed.orderDir,
         handoffPath: parsed.handoffPath,
         runnerMode,
@@ -540,7 +582,7 @@ export async function createOrderFlow(
       });
       pushJobLog(job, runRes.message);
       recordSessionEntry(parsed.orderDir, {
-        stage: 'S1_INTAKE_OUTLINE',
+        stage: initialStage,
         handle: runRes.handle || null,
         agent: runnerMode,
         runner: runnerMode,
@@ -592,6 +634,9 @@ export async function updateOrderMetadata(
     preferredModel?: string;
     preferredEffort?: string;
     runnerMode?: RunnerMode;
+    designCategory?: string;
+    designSpec?: string;
+    selectedToolkits?: string[];
   },
 ): Promise<OrderDetail> {
   const rec = findRecordBySlug(slug);
@@ -604,8 +649,13 @@ export async function updateOrderMetadata(
   if (patch.templateSelection !== undefined) raw.template_selection = patch.templateSelection;
   if (patch.rules !== undefined) raw.rules = { ...DEFAULT_RULES, ...(raw.rules || {}), ...patch.rules };
   if (patch.preferredModel !== undefined) raw.preferred_model = patch.preferredModel;
-  if (patch.preferredEffort !== undefined) raw.preferred_effort = patch.preferredEffort;
+  if (patch.preferredEffort !== undefined) {
+    raw.preferred_effort = patch.preferredEffort === 'xhigh' ? 'high' : patch.preferredEffort;
+  }
   if (patch.runnerMode !== undefined) raw.runner = patch.runnerMode;
+  if (patch.designCategory !== undefined) raw.design_category = patch.designCategory;
+  if (patch.designSpec !== undefined) raw.design_spec = patch.designSpec;
+  if (patch.selectedToolkits !== undefined) raw.selected_toolkits = patch.selectedToolkits;
   raw.updated_at = nowMinuteStr();
 
   fs.writeFileSync(orderJsonPath, JSON.stringify(raw, null, 2), 'utf-8');
@@ -684,6 +734,10 @@ export async function handoffOrderFlow(
     if (!opts.noLaunch) {
       const runRes = await dispatchRunner({
         slug,
+        projectType: rec.data.project_type || 'ppt',
+        designCategory: rec.data.design_category,
+        designSpec: rec.data.design_spec,
+        selectedToolkits: rec.data.selected_toolkits,
         client: rec.data.client || slug,
         topic: rec.data.topic || slug,
         brief: rec.data.brief || '',
@@ -743,6 +797,10 @@ export async function launchExistingOrderAgent(
     const runnerMode = opts.runnerMode || rec.data.runner || DEFAULT_RUNNER_MODE;
     const runRes = await dispatchRunner({
       slug,
+      projectType: rec.data.project_type || 'ppt',
+      designCategory: rec.data.design_category,
+      designSpec: rec.data.design_spec,
+      selectedToolkits: rec.data.selected_toolkits,
       client: rec.data.client || slug,
       topic: rec.data.topic || slug,
       brief: rec.data.brief || '',

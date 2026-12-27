@@ -66,6 +66,10 @@ FORBIDDEN_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("client_name_guojiayi", re.compile(r"郭佳逸")),
     ("client_name_guimi", re.compile(r"掌上诡秘")),
     ("client_name_didi", re.compile(r"滴滴出行|滴滴项目")),
+    ("client_name_trolleybus", re.compile(r"电车分公司|北京公交电车")),
+    ("client_name_kindergarten", re.compile(r"幼儿园画册|海南黎族")),
+    ("client_name_waterproof", re.compile(r"牛元防水|西卡防水|卓盾防水")),
+    ("client_name_chengqi", re.compile(r"澄器")),
     ("secret_openai_key", re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b")),
     ("secret_google_key", re.compile(r"\bAIza[0-9A-Za-z_-]{25,}\b")),
 ]

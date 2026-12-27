@@ -73,6 +73,15 @@ def resolve_projects_dir(root: Path | None = None) -> Path:
     return _resolve_dir("PPT_STUDIO_PROJECTS_DIR", "projectsDir", "projects", root)
 
 
+def resolve_design_projects_dir(root: Path | None = None) -> Path:
+    return _resolve_dir("PPT_STUDIO_DESIGN_PROJECTS_DIR", "designProjectsDir", "design_projects", root)
+
+
+def resolve_toolkits_dir(root: Path | None = None) -> Path:
+    base = root or REPO_ROOT
+    return (base / "assets" / "toolkits").resolve()
+
+
 def resolve_templates_dir(root: Path | None = None) -> Path:
     return _resolve_dir("PPT_STUDIO_TEMPLATES_DIR", "templatesDir", "templates", root)
 

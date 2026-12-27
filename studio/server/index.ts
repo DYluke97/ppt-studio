@@ -4,7 +4,7 @@ import { execFile } from 'child_process';
 import { promisify } from 'util';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
-import type { DeckSkeleton, OrderRules, RunnerMode, TemplateSelection } from '@shared/types';
+import type { DeckSkeleton, OrderRules, ProjectType, RunnerMode, TemplateSelection } from '@shared/types';
 import { getStockCatalog, renderRecoloredSvg, searchIcons } from './assetCatalog';
 import {
   API_TOKEN,
@@ -12,6 +12,7 @@ import {
   CLIENT_DIST_DIR,
   decodeUploadFilename,
   DEFAULT_RUNNER_MODE,
+  DESIGN_PROJECTS_ROOT,
   ENGINE_ROOT,
   isPathInsideAllowedRoots,
   PROJECTS_ROOT,
@@ -40,6 +41,7 @@ import {
 } from './projectService';
 import { listRunnerStatuses, readOptionalRunnerTranscript } from './runnerService';
 import { buildTemplateCatalog, matchTemplatesByNL } from './templateCatalog';
+import { buildToolkitCatalog, routeUiDesignComponents } from './toolkitCatalog';
 
 const execFileAsync = promisify(execFile);
 
@@ -106,8 +108,8 @@ function parseRunnerMode(raw: unknown): RunnerMode | undefined {
 app.get('/api/health', (_req: Request, res: Response) => {
   res.json({
     ok: true,
-    service: 'ppt-studio-oss',
-    version: '1.0.0',
+    service: 'design-studio-oss',
+    version: '2.0.0',
     port: SERVER_PORT,
     repoRoot: REPO_ROOT,
     defaultRunner: DEFAULT_RUNNER_MODE,
@@ -121,6 +123,7 @@ app.get('/api/config', (_req: Request, res: Response) => {
   res.json({
     repoRoot: REPO_ROOT,
     projectsDir: PROJECTS_ROOT,
+    designProjectsDir: DESIGN_PROJECTS_ROOT,
     templatesDir: TEMPLATES_ROOT,
     defaultRunner: DEFAULT_RUNNER_MODE,
     authEnabled: Boolean(API_TOKEN),
@@ -191,8 +194,13 @@ app.post('/api/orders', upload.array('files', 40), async (req: Request, res: Res
       buffer: f.buffer,
     }));
 
+    const projectType: ProjectType = body.projectType === 'design' ? 'design' : 'ppt';
     const result = await createOrderFlow({
       slug: String(body.slug ?? '').trim(),
+      projectType,
+      designCategory: typeof body.designCategory === 'string' ? body.designCategory : '',
+      designSpec: typeof body.designSpec === 'string' ? body.designSpec : '',
+      selectedToolkits: parseJsonField<string[]>(body.selectedToolkits) ?? [],
       client,
       topic,
       brief: String(body.brief ?? ''),
@@ -230,6 +238,9 @@ app.patch('/api/orders/:slug', async (req: Request, res: Response) => {
       preferredModel?: string;
       preferredEffort?: string;
       runnerMode?: RunnerMode;
+      designCategory?: string;
+      designSpec?: string;
+      selectedToolkits?: string[];
     };
     const order = await updateOrderMetadata(req.params.slug, body);
     res.json({ order });
@@ -490,6 +501,32 @@ app.post('/api/templates/match', (req: Request, res: Response) => {
   }
 });
 
+// ---------------------------------------------------------------------------
+// High-Craft Aesthetic Toolkits Hub (6 Curated UI Sites + Local Engines)
+// ---------------------------------------------------------------------------
+
+app.get('/api/toolkits', (_req: Request, res: Response) => {
+  try {
+    res.json({ toolkits: buildToolkitCatalog() });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+app.post('/api/toolkits/route', async (req: Request, res: Response) => {
+  try {
+    const query = String(req.body?.query ?? '');
+    const rawTarget = String(req.body?.target ?? 'ppt');
+    const target: 'ppt' | 'web' | 'design' =
+      rawTarget === 'web' ? 'web' : rawTarget === 'design' ? 'design' : 'ppt';
+    const namespace = typeof req.body?.namespace === 'string' ? req.body.namespace : '';
+    const data = await routeUiDesignComponents(query, target, namespace);
+    res.json(data);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
 app.get('/api/assets/stock', (_req: Request, res: Response) => {
   try {
     res.json(getStockCatalog());
@@ -621,6 +658,6 @@ if (fs.existsSync(CLIENT_DIST_DIR)) {
 }
 
 app.listen(SERVER_PORT, SERVER_HOST, () => {
-  console.log(`PPT Studio OSS listening on http://${SERVER_HOST}:${SERVER_PORT}`);
+  console.log(`Design Studio OSS listening on http://${SERVER_HOST}:${SERVER_PORT}`);
   console.log(`OpenAPI spec: http://${SERVER_HOST}:${SERVER_PORT}/api/openapi.json`);
 });

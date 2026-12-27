@@ -23,12 +23,17 @@ import {
   Upload,
 } from 'lucide-react';
 import {
+  isEffortAllowedForModel,
+  resolveEffortOnModelChange,
   STUDIO_EFFORT_OPTIONS,
   STUDIO_MODEL_OPTIONS,
+  DESIGN_CATEGORIES,
+  DESIGN_CATEGORY_SPECS,
   type FileEntry,
   type OrderDetail,
   type OrderRules,
   type TemplateCatalogItem,
+  type ToolkitItem,
 } from '@shared/types';
 import {
   activateOrcaWindowApi,
@@ -45,15 +50,19 @@ import {
 import type { LightboxItem } from './LightboxModal';
 import { SkeletonTabView } from './SkeletonTabView';
 import { TemplatePickerModal } from './TemplatePickerModal';
+import { AnimatedBackground } from './ui/AnimatedBackground';
+import { BorderTrail } from './ui/BorderTrail';
 
 interface ProjectWorkspaceProps {
   order: OrderDetail | null;
   templates: TemplateCatalogItem[];
+  toolkits?: ToolkitItem[];
   requestedTab?: { tab: number; seq: number } | null;
   onOrderUpdated: (next: OrderDetail) => void;
   onRefresh: () => void;
   onOpenLightbox: (items: LightboxItem[], startIndex: number) => void;
   onJumpToTemplates: () => void;
+  onJumpToToolkits?: () => void;
   onJumpToAssets: () => void;
   onCreateFromOrderStyle: (order: OrderDetail) => void;
   onNotifyToast: (type: 'success' | 'error', msg: string) => void;
@@ -82,8 +91,9 @@ function defaultTabForOrder(order: OrderDetail): WorkspaceTab {
     return 3;
   }
   if (
-    order.stage === 'S1B_WAIT_SKELETON_APPROVAL' ||
-    (order.stage === 'S1_INTAKE_OUTLINE' && Boolean(order.skeleton?.slides.length))
+    order.projectType !== 'design' &&
+    (order.stage === 'S1B_WAIT_SKELETON_APPROVAL' ||
+      (order.stage === 'S1_INTAKE_OUTLINE' && Boolean(order.skeleton?.slides.length)))
   ) {
     return 2;
   }
@@ -102,11 +112,13 @@ function stageStepIndex(stage: string): number {
 export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
   order,
   templates,
+  toolkits = [],
   requestedTab,
   onOrderUpdated,
   onRefresh,
   onOpenLightbox,
   onJumpToTemplates,
+  onJumpToToolkits,
   onJumpToAssets,
   onCreateFromOrderStyle,
   onNotifyToast,
@@ -121,6 +133,9 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
   const [assetFilter, setAssetFilter] = useState<'all' | 'raw' | 'assets'>('all');
   const [briefDraft, setBriefDraft] = useState('');
   const [styleLockDraft, setStyleLockDraft] = useState('');
+  const [designCategoryDraft, setDesignCategoryDraft] = useState('');
+  const [designSpecDraft, setDesignSpecDraft] = useState('');
+  const [toolkitsDraft, setToolkitsDraft] = useState<string[]>([]);
   const [rulesDraft, setRulesDraft] = useState<OrderRules | null>(null);
   const [uploadTarget, setUploadTarget] = useState<'raw' | 'assets'>('raw');
   const [draggingRaw, setDraggingRaw] = useState(false);
@@ -140,7 +155,15 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
     setActiveTab(defaultTabForOrder(order));
     setBriefDraft(order.brief || '');
     setStyleLockDraft(order.styleLock || '');
+    setDesignCategoryDraft(order.designCategory || '');
+    setDesignSpecDraft(order.designSpec || '');
+    setToolkitsDraft(order.selectedToolkits || []);
     setRulesDraft(order.rules);
+    setFullConfirmNote(
+      order.projectType === 'design'
+        ? '视觉样稿方向已确认通过，按此色板与规格精修最终高清成稿'
+        : '样稿风格与排版已确认通过，按此画风制作全本',
+    );
     setRunModel('');
     setRunEffort('');
     setSampleRedoText('');
@@ -152,6 +175,12 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
   }, [order?.slug]);
 
   useEffect(() => {
+    if (order?.selectedToolkits) {
+      setToolkitsDraft(order.selectedToolkits);
+    }
+  }, [order?.selectedToolkits]);
+
+  useEffect(() => {
     if (!order) return;
     setRunModel('');
     setRunEffort('');
@@ -159,8 +188,10 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
 
   useEffect(() => {
     if (!requestedTab || !order) return;
-    if (requestedTab.tab >= 0 && requestedTab.tab <= 5) {
-      setActiveTab(requestedTab.tab as WorkspaceTab);
+    const clampedTab =
+      order.projectType === 'design' && requestedTab.tab === 2 ? 3 : requestedTab.tab;
+    if (clampedTab >= 0 && clampedTab <= 5) {
+      setActiveTab(clampedTab as WorkspaceTab);
     }
   }, [requestedTab, order]);
 
@@ -179,6 +210,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
     );
   }
 
+  const isDesignProject = order.projectType === 'design';
   const isReadOnlyArchive = order.source === 'archive';
   const isDelivered = order.stage === 'S7_DELIVERED';
   const progressStep = stageStepIndex(order.stage);
@@ -214,9 +246,12 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
         brief: briefDraft,
         styleLock: styleLockDraft,
         rules: rulesDraft,
+        designCategory: isDesignProject ? designCategoryDraft : undefined,
+        designSpec: isDesignProject ? designSpecDraft : undefined,
+        selectedToolkits: toolkitsDraft,
       });
       onOrderUpdated(updated);
-      onNotifyToast('success', '需求说明、视觉风格与制作规范已保存同步');
+      onNotifyToast('success', '需求说明、挂载工具包与制作规范已保存同步');
     } catch (e) {
       onNotifyToast('error', (e as Error).message);
     } finally {
@@ -356,10 +391,10 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
       if (res.worktreeCleaned === false && res.cleanupWarning) {
         onNotifyToast(
           'success',
-          '项目已标记交付归档（如文件被桌面编辑器占用，关闭后可再次同步）。',
+          '已结单归档（如有临时子工作区被占用，关闭外部编辑器后可重新清理）',
         );
       } else {
-        onNotifyToast('success', '审核满意！已完成交付归档至 projects/。');
+        onNotifyToast('success', '审核满意！已去除审阅水印、生成纯净终稿并完成归档');
       }
     } catch (e) {
       onNotifyToast('error', (e as Error).message);
@@ -438,24 +473,28 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
     onOpenLightbox(items, idx);
   };
 
-  const tabs: Array<{ idx: WorkspaceTab; label: string; countText?: string }> = [
-    { idx: 0, label: '需求与模板' },
+  const allTabs: Array<{ idx: WorkspaceTab; label: string; countText?: string }> = [
+    { idx: 0, label: isDesignProject ? '需求与工具' : '需求与模板' },
     {
       idx: 1,
       label: '项目素材',
       countText: allInputAssets.length > 0 ? String(allInputAssets.length) : undefined,
     },
-    {
-      idx: 2,
-      label: '页面骨架',
-      countText: order.skeleton?.slides.length ? `${order.skeleton.slides.length}页` : undefined,
-    },
+    ...(isDesignProject
+      ? []
+      : [
+          {
+            idx: 2 as WorkspaceTab,
+            label: '页面骨架',
+            countText: order.skeleton?.slides.length ? `${order.skeleton.slides.length}页` : undefined,
+          },
+        ]),
     {
       idx: 3,
       label: '样稿与确认',
       countText:
         order.samplePreviewImages.length > 0
-          ? `${order.samplePreviewImages.length}页`
+          ? `${order.samplePreviewImages.length}${isDesignProject ? '张' : '页'}`
           : order.selectedSamplePages.length > 0
             ? `选${order.selectedSamplePages.length}页`
             : undefined,
@@ -465,9 +504,9 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
       label: '审核提意见',
       countText:
         order.revisionRound > 0 && finalPreviewImages.length > 0
-          ? `第${order.revisionRound}轮 · ${finalPreviewImages.length}页`
+          ? `第${order.revisionRound}轮 · ${finalPreviewImages.length}${isDesignProject ? '张' : '页'}`
           : finalPreviewImages.length > 0
-            ? `${finalPreviewImages.length}页`
+            ? `${finalPreviewImages.length}${isDesignProject ? '张' : '页'}`
             : order.revisionRound > 0
               ? `第${order.revisionRound}轮`
               : undefined,
@@ -477,12 +516,13 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
       label: '最终成稿',
       countText:
         (isDelivered || isReadOnlyArchive) && finalPreviewImages.length > 0
-          ? `${finalPreviewImages.length}页`
+          ? `${finalPreviewImages.length}${isDesignProject ? '张' : '页'}`
           : !isDelivered && !isReadOnlyArchive
             ? '待归档'
             : undefined,
     },
   ];
+  const tabs = allTabs;
 
   return (
     <main className="workspace-main">
@@ -490,17 +530,25 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
       <div className="workspace-header">
         <div style={{ minWidth: 0 }}>
           <h1 className="workspace-title">
-            {order.client && order.client !== '历史项目'
+            {order.client && order.client !== '历史项目' && order.client !== '历史视觉项目'
               ? `${order.client} · ${order.topic}`
               : order.topic}
           </h1>
           <div className="workspace-meta">
             <span className="badge badge-stage">{order.stageLabel}</span>
+            {isDesignProject ? (
+              <span className="badge badge-design-cat">
+                视觉设计{order.designCategory ? ` · ${order.designCategory}` : ''} · 免骨架
+              </span>
+            ) : null}
             {order.revisionRound > 0 ? (
               <span className="badge badge-review">已修订 {order.revisionRound} 轮</span>
             ) : null}
             {isReadOnlyArchive ? <span className="badge badge-done">历史归档成品</span> : null}
-            <span style={{ color: 'var(--text-muted)' }}>目录：projects/{order.slug}</span>
+            <span style={{ color: 'var(--text-muted)' }}>
+              目录：{order.storageRootLabel || (isDesignProject ? 'design_projects/' : 'projects/')}
+              {order.slug}
+            </span>
           </div>
         </div>
 
@@ -538,38 +586,44 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
         </div>
       </div>
 
-      {/* Pure Exclusive 5-Tab Switcher */}
-      <div className="stage-stepper" role="tablist" aria-label="项目制作阶段切换">
-        {tabs.map((t) => {
-          const isSelected = activeTab === t.idx;
-          const isCompleted = t.idx < progressStep && !isSelected;
-          return (
-            <button
-              key={t.idx}
-              type="button"
-              role="tab"
-              aria-selected={isSelected}
-              className={`stepper-item ${isSelected ? 'active' : ''} ${isCompleted ? 'completed' : ''}`}
-              onClick={() => setActiveTab(t.idx)}
-            >
-              <span className="stepper-num">{isCompleted ? '✓' : String(t.idx + 1).padStart(2, '0')}</span>
-              <span style={{ fontWeight: isSelected ? 600 : 500, fontSize: 12.5 }}>{t.label}</span>
-              {t.countText ? (
-                <span
-                  className={`badge ${isSelected ? 'badge-gold' : ''}`}
-                  style={{ marginLeft: 'auto', fontSize: 10.5 }}
-                >
-                  {t.countText}
+      {/* Pure Exclusive Stepper Switcher (6 steps for PPT, 5 steps for Visual Design) */}
+      <div className="stage-stepper atelier-stepper" role="tablist" aria-label="项目制作阶段切换">
+        <AnimatedBackground activeId={String(activeTab)} className="atelier-stepper-indicator">
+          {tabs.map((t, displayOrderIdx) => {
+            const isSelected = activeTab === t.idx;
+            const isCompleted = t.idx < progressStep && !isSelected;
+            return (
+              <button
+                key={t.idx}
+                data-id={String(t.idx)}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                className={`stepper-item atelier-stepper-item ${isSelected ? 'active' : ''} ${isCompleted ? 'completed' : ''}`}
+                onClick={() => setActiveTab(t.idx)}
+              >
+                <span className="stepper-num">
+                  {isCompleted ? '✓' : String(displayOrderIdx + 1).padStart(2, '0')}
                 </span>
-              ) : null}
-            </button>
-          );
-        })}
+                <span style={{ fontWeight: isSelected ? 600 : 500, fontSize: 12.5 }}>{t.label}</span>
+                {t.countText ? (
+                  <span
+                    className={`badge ${isSelected ? 'badge-gold' : ''}`}
+                    style={{ marginLeft: 'auto', fontSize: 10.5 }}
+                  >
+                    {t.countText}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+        </AnimatedBackground>
       </div>
 
       {/* Global Live Running Banner */}
       {isWindowWorking ? (
-        <div className="working-banner">
+        <div className="working-banner atelier-working-banner">
+          <BorderTrail size={84} tone="amber" duration={4.5} />
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <span className="pulse-dot" />
             <div>
@@ -589,14 +643,14 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
               onClick={async () => {
                 try {
                   await activateOrcaWindowApi(order.slug);
-                  onNotifyToast('success', '已通知 Runner 聚焦当前项目');
+                  onNotifyToast('success', '已发送窗口聚焦信号');
                 } catch (e) {
                   onNotifyToast('error', (e as Error).message);
                 }
               }}
             >
               <ExternalLink size={12} />
-              聚焦执行窗口
+              聚焦制作窗口
             </button>
           ) : null}
         </div>
@@ -634,17 +688,92 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
               <div>
                 <div className="field-group">
                   <label className="field-label">
-                    需求正文（跟平时发对话需求一样直接描述页数、结构、保留数据口径、避坑点）
+                    {isDesignProject
+                      ? '视觉需求正文（文案、色调情绪、必须呈现的 Logo 与物理避坑点）'
+                      : '需求正文（跟平时发对话需求一样直接描述页数、结构、保留数据口径、避坑点）'}
                   </label>
                   <textarea
                     className="field-textarea"
-                    style={{ minHeight: 240 }}
+                    style={{ minHeight: isDesignProject ? 180 : 210 }}
                     readOnly={isReadOnlyArchive}
                     value={briefDraft}
                     onChange={(e) => setBriefDraft(e.target.value)}
-                    placeholder="请写明：汇报对象、预计页数、哪些数字必须按原表保留、哪些页面延续参考模板画风、需要回避的表述..."
+                    placeholder="请写明：受众与用途、色调风格、核心文案与必须保留的官方品牌元素..."
                   />
                 </div>
+
+                {isDesignProject ? (
+                  <div className="equal-grid" style={{ marginBottom: 12 }}>
+                    <div className="field-group" style={{ marginBottom: 0 }}>
+                      <label className="field-label">视觉设计品类</label>
+                      <select
+                        className="field-select"
+                        disabled={isReadOnlyArchive}
+                        value={designCategoryDraft}
+                        onChange={(e) => {
+                          setDesignCategoryDraft(e.target.value);
+                          if (!designSpecDraft && DESIGN_CATEGORY_SPECS[e.target.value]) {
+                            setDesignSpecDraft(DESIGN_CATEGORY_SPECS[e.target.value]);
+                          }
+                        }}
+                      >
+                        <option value="">请选择品类</option>
+                        {DESIGN_CATEGORIES.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="field-group" style={{ marginBottom: 0 }}>
+                      <label className="field-label">尺寸与物理 / 印刷规格</label>
+                      <input
+                        className="field-input"
+                        readOnly={isReadOnlyArchive}
+                        value={designSpecDraft}
+                        onChange={(e) => setDesignSpecDraft(e.target.value)}
+                        placeholder="尺寸 / CMYK / 出血 / 哑膜 / 镜像说明"
+                      />
+                    </div>
+                  </div>
+                ) : null}
+
+                {toolkits.length > 0 ? (
+                  <div className="field-group" style={{ marginBottom: 14 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+                      <label className="field-label" style={{ margin: 0 }}>
+                        已挂载高审美工具包（{toolkitsDraft.length} 项 · 保存后写入交接单）
+                      </label>
+                      {onJumpToToolkits ? (
+                        <button type="button" className="btn btn-sm" onClick={onJumpToToolkits}>
+                          查看工具包预览
+                        </button>
+                      ) : null}
+                    </div>
+                    <div className="rule-grid">
+                      {toolkits.map((tk) => {
+                        const on = toolkitsDraft.includes(tk.id);
+                        return (
+                          <button
+                            key={tk.id}
+                            type="button"
+                            disabled={isReadOnlyArchive}
+                            className={`rule-toggle ${on ? 'on' : ''}`}
+                            onClick={() =>
+                              setToolkitsDraft((prev) =>
+                                prev.includes(tk.id)
+                                  ? prev.filter((x) => x !== tk.id)
+                                  : [...prev, tk.id],
+                              )
+                            }
+                          >
+                            {on ? '✓' : '+'} {tk.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : null}
 
                 <div className="field-group" style={{ marginBottom: 0 }}>
                   <label className="field-label">默认制作铁律（自动同步到子窗口约束文件）</label>
@@ -785,7 +914,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                     readOnly={isReadOnlyArchive}
                     value={styleLockDraft}
                     onChange={(e) => setStyleLockDraft(e.target.value)}
-                    placeholder="如：瑞士精密蓝白科技风 · 结论先行商务汇报"
+                    placeholder="如：瑞士精密蓝白商务汇报 · 现代建筑画册风"
                   />
                 </div>
               </div>
@@ -992,10 +1121,14 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
               <div>
                 <div className="section-title">
                   <CheckCircle2 size={15} style={{ color: 'var(--accent-green)' }} />
-                  固定样稿确认 → 客户补充需求 → 制作全本成稿
+                  {isDesignProject
+                    ? '视觉样稿确认 → 补充调整 → 精修最终高清成稿'
+                    : '固定样稿确认 → 客户补充需求 → 制作全本成稿'}
                 </div>
                 <div className="section-sub">
-                  先看选定页面样稿定调（保存在「02_样稿/」）；确认满意后点「样例通过·制作成稿」，自动开启干净新窗口按完整骨架做全本
+                  {isDesignProject
+                    ? '免写页面骨架直出视觉样稿（保存在「02_样稿/」）；确认方向满意后点「样稿通过·制作成稿」，自动开启干净窗口精修最终高清交付物'
+                    : '先看选定页面样稿定调（保存在「02_样稿/」）；确认满意后点「样例通过·制作成稿」，自动开启干净新窗口按完整骨架做全本'}
                 </div>
               </div>
 
@@ -1068,7 +1201,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                         {isWindowWorking
                           ? 'AI 仍在完善图文排版、图片视觉与去 AI 审计；只有通过质量门禁进入「待确认样稿」后，才会正式展示完整样稿与确认话术。'
                           : order.stage === 'S2_P1P2_SAMPLE'
-                            ? '若外部 Agent 已完成出图但尚未运行过审门禁，可点击右侧按钮执行 0-Token 质量检查并解锁正式样稿。'
+                            ? '若 Agent 已完成出图但尚未运行过审门禁，可点击右侧按钮执行质量检查并解锁审阅样稿。'
                             : '在上一页签「页面骨架」勾选 3 页后点「开始制作样稿」即可启动。'}
                       </div>
                     </div>
@@ -1109,7 +1242,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                             )
                           }
                         >
-                          <img src={mediaUrl(order.sampleOverviewImage.absPath)} alt="样稿中间合图" />
+                          <img src={mediaUrl(order.sampleOverviewImage.absPath, false, order.sampleOverviewImage.mtime)} alt="样稿中间合图" />
                         </div>
                       ) : null}
                       {order.samplePreviewImages.length > 0 ? (
@@ -1120,7 +1253,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                               className="slide-thumb-card"
                               onClick={() => openSlidesLightbox(order.samplePreviewImages, i, samplePptx, '草图第')}
                             >
-                              <img className="slide-thumb-img" src={mediaUrl(img.absPath)} alt={img.name} />
+                              <img className="slide-thumb-img" src={mediaUrl(img.absPath, false, img.mtime)} alt={img.name} />
                               <div className="slide-thumb-footer">
                                 <span>草图第 {i + 1} 页</span>
                                 <span className="mono">{img.name}</span>
@@ -1197,7 +1330,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                           className="btn btn-sm btn-gold"
                           onClick={() => openLocal(samplePptx.absPath, 'onlyoffice', samplePptx.name)}
                         >
-                          本地打开编辑原稿
+                          ONLYOFFICE 打开编辑原稿
                         </button>
                       ) : null}
                       {sampleWatermarkPptx ? (
@@ -1285,7 +1418,11 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                     className="field-select"
                     style={{ width: 225, height: 28, fontSize: 11.5 }}
                     value={runModel}
-                    onChange={(e) => setRunModel(e.target.value)}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setRunModel(next);
+                      setRunEffort((prev) => resolveEffortOnModelChange(next, prev));
+                    }}
                   >
                     {STUDIO_MODEL_OPTIONS.map((opt) => (
                       <option key={opt.value || 'auto'} value={opt.value}>
@@ -1301,7 +1438,11 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                     onChange={(e) => setRunEffort(e.target.value)}
                   >
                     {STUDIO_EFFORT_OPTIONS.map((opt) => (
-                      <option key={opt.value || 'auto'} value={opt.value}>
+                      <option
+                        key={opt.value || 'auto'}
+                        value={opt.value}
+                        disabled={!isEffortAllowedForModel(runModel, opt.value)}
+                      >
                         {opt.label}
                       </option>
                     ))}
@@ -1345,12 +1486,14 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                   >
                     <div>
                       <div style={{ fontWeight: 600, fontSize: 13.5, marginBottom: 6, color: 'var(--ink-success)' }}>
-                        ✓ 样例确认通过 → 制作全本成稿
+                        {isDesignProject ? '✓ 样稿确认通过 → 精修最终成稿' : '✓ 样例确认通过 → 制作全本成稿'}
                       </div>
                       <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginBottom: 8 }}>
-                        点击下方按钮将锁死样稿画风，并在同项目内启动干净新窗口按已确认的完整页面骨架（
-                        {order.skeleton?.slides.length ? `共 ${order.skeleton.slides.length} 页` : '全本'}
-                        ）生成全本原版（保存到「03_成稿/」）。
+                        {isDesignProject
+                          ? '点击下方按钮将锁定当前视觉样稿方向，并在同项目内启动干净新窗口按既定尺寸与物理规格精修高清成稿（保存到「03_成稿/」）。'
+                          : `点击下方按钮将锁死样稿画风，并在同项目内启动干净新窗口按已确认的完整页面骨架（${
+                              order.skeleton?.slides.length ? `共 ${order.skeleton.slides.length} 页` : '全本'
+                            }）生成全本原版（保存到「03_成稿/」）。`}
                       </div>
                       <input
                         className="field-input"
@@ -1393,7 +1536,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                   全本审核与修改意见
                 </div>
                 <div className="section-sub">
-                  点击任意页面高清放大查看，点击「+ 标注」自动在意见框插入【第 X 页】标签；审核满意归档后再正式锁定至「最终成稿」
+                  点击任意页面高清放大查看，点击「+ 标注」自动在意见框插入【第 X 页】标签；审核满意结单后再正式锁定至「最终成稿」
                 </div>
               </div>
 
@@ -1416,7 +1559,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                   ) : null}
                   {isDelivered ? (
                     <>
-                      <span className="badge badge-done">✓ 已满意归档</span>
+                      <span className="badge badge-done">✓ 已满意结单</span>
                       <button
                         type="button"
                         className="btn btn-gold"
@@ -1434,16 +1577,17 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                     >
                       <CheckCircle2 size={13} />
                       {isWindowWorking
-                        ? '修改进行中...'
+                        ? '窗口修改中...'
                         : busyAction === 'deliver'
-                          ? '正在归档...'
-                          : '审核满意 · 确认归档'}
+                          ? '正在结单归档...'
+                          : '审核满意 · 结单归档'}
                     </button>
                   )}
                 </div>
               ) : null}
             </div>
 
+            {/* 制作/修订进行中提示 */}
             {!isDelivered && (isWindowWorking || order.stage === 'S4_FULL_DECK') ? (
               <div className="wip-stage-box">
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -1458,7 +1602,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                     </div>
                     <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 3 }}>
                       {isWindowWorking
-                        ? '完成后页面将自动同步最新 144 DPI 预览图，期间暂勿重复发起修改。'
+                        ? '完成后页面将每 5 秒自动刷新最新 144 DPI 预览图，期间暂勿重复发起修改。'
                         : '若全本已完成渲染，可点击右上角「质量自动检查」刷新状态，或直接放大下方预览检查。'}
                     </div>
                   </div>
@@ -1466,6 +1610,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
               </div>
             ) : null}
 
+            {/* 审核高清预览展台（点击图片全屏放大，点击「+ 标注」插入页码） */}
             {activeReviewImages.length > 0 ? (
               <div style={{ marginBottom: 16 }}>
                 <div
@@ -1515,7 +1660,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                         onClick={() => openLocal(finalPptx.absPath, 'onlyoffice', finalPptx.name)}
                       >
                         <ExternalLink size={11} />
-                        本地打开编辑原稿
+                        ONLYOFFICE 打开编辑原稿
                       </button>
                     ) : null}
                     {!isDelivered && finalWatermarkPptx ? (
@@ -1541,6 +1686,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                         type="button"
                         className={`nav-tab ${reviewGalleryMode === 'grid' ? 'active' : ''}`}
                         style={{ padding: '3px 8px', fontSize: 11 }}
+                        title="网格大图审阅（适合逐页检查排版细节）"
                         onClick={() => setReviewGalleryMode('grid')}
                       >
                         <LayoutGrid size={12} />
@@ -1550,6 +1696,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                         type="button"
                         className={`nav-tab ${reviewGalleryMode === 'strip' ? 'active' : ''}`}
                         style={{ padding: '3px 8px', fontSize: 11 }}
+                        title="单行紧凑条（留出更大输入区域）"
                         onClick={() => setReviewGalleryMode('strip')}
                       >
                         <Rows3 size={12} />
@@ -1581,6 +1728,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                               type="button"
                               className="btn btn-sm"
                               style={{ height: 22, padding: '0 7px', fontSize: 10.5 }}
+                              title="全屏放大查看"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 openSlidesLightbox(activeReviewImages, i, finalPptx, '待审第');
@@ -1594,6 +1742,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                                 type="button"
                                 className="btn btn-sm btn-gold"
                                 style={{ height: 22, padding: '0 7px', fontSize: 10.5 }}
+                                title={`插入【第 ${i + 1} 页】到下方修改框`}
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   const tag = `【第 ${i + 1} 页】`;
@@ -1665,7 +1814,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                   )
                 }
               >
-                <img src={mediaUrl(order.fullOverviewImage.absPath)} alt="全本待审总览图" />
+                <img src={mediaUrl(order.fullOverviewImage.absPath, false, order.fullOverviewImage.mtime)} alt="全本待审总览图" />
               </div>
             ) : (
               <div
@@ -1750,7 +1899,11 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                       className="field-select"
                       style={{ width: 205, height: 28, fontSize: 11.5 }}
                       value={runModel}
-                      onChange={(e) => setRunModel(e.target.value)}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        setRunModel(next);
+                        setRunEffort((prev) => resolveEffortOnModelChange(next, prev));
+                      }}
                       title="指定本轮修改使用的模型"
                     >
                       {STUDIO_MODEL_OPTIONS.map((opt) => (
@@ -1767,7 +1920,11 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                       onChange={(e) => setRunEffort(e.target.value)}
                     >
                       {STUDIO_EFFORT_OPTIONS.map((opt) => (
-                        <option key={opt.value || 'auto'} value={opt.value}>
+                        <option
+                          key={opt.value || 'auto'}
+                          value={opt.value}
+                          disabled={!isEffortAllowedForModel(runModel, opt.value)}
+                        >
                           {opt.label}
                         </option>
                       ))}
@@ -1807,7 +1964,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                         ✓ 本项目已审核满意并结单归档
                       </div>
                       <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                        最终成品已归档至「projects/」（并按配置执行可选备份）；如需查看成稿、导出或本地微调，可前往「最终成稿」页签。
+                        最终成品已去除审阅水印并归档至对应项目目录；如需查看纯净成稿、导出或本地微调，可前往「最终成稿」页签。
                       </div>
                     </div>
                     <button
@@ -1825,7 +1982,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                         ✓ 审核满意，无需继续修改？直接结单归档
                       </div>
                       <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                        确认当前成稿已达交付标准后，点击右侧按钮将项目标记为 S7_DELIVERED 交付归档状态。
+                        确认当前成稿已达交付标准后，点击右侧按钮将自动去除审阅水印、从无损原件重导纯净终版并标记项目归档完成。
                       </div>
                     </div>
                     <button
@@ -1836,10 +1993,10 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                     >
                       <CloudUpload size={15} />
                       {isWindowWorking
-                        ? '修改进行中，完成后可归档'
+                        ? '窗口修改中，完成后可结单'
                         : busyAction === 'deliver'
-                          ? '正在归档...'
-                          : '审核满意 · 确认交付归档'}
+                          ? '正在结单归档...'
+                          : '审核满意 · 去水印结单归档'}
                     </button>
                   </>
                 )}
@@ -1912,8 +2069,8 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                 </div>
                 <div className="section-sub">
                   {isDelivered || isReadOnlyArchive
-                    ? '已审核满意并自动清除审阅水印的正式交付成品，支持高清查看、本地打开或下载归档'
-                    : '审核满意并完成归档后，系统将自动去除审阅水印并重新导出无水印正式成品锁定于此'}
+                    ? '已审核满意并自动清除审阅水印的正式交付成品，支持高清查看、ONLYOFFICE 打开或下载归档'
+                    : '审核满意并完成结单归档后，系统将自动去除审阅水印并重新导出无水印正式成品锁定于此'}
                 </div>
               </div>
 
@@ -1923,11 +2080,11 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                     type="button"
                     className="btn btn-success"
                     disabled={busyAction === 'deliver' || isWindowWorking}
-                    title="重新同步归档状态（S7_DELIVERED）"
+                    title="重新执行去水印归档与可选备份目录同步"
                     onClick={handleDeliver}
                   >
                     <CloudUpload size={13} />
-                    {busyAction === 'deliver' ? '同步归档中...' : '已归档 · 重新同步'}
+                    {busyAction === 'deliver' ? '同步归档中...' : '已结单 · 重新同步归档'}
                   </button>
                 </div>
               ) : null}
@@ -1945,12 +2102,12 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                   gap: 12,
                 }}
               >
-                <span className="badge badge-review">尚未归档锁定 · 当前阶段：{order.stageLabel}</span>
+                <span className="badge badge-review">尚未结单归档 · 当前阶段：{order.stageLabel}</span>
                 <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>
                   初稿预览与修订调整请统一在「05 审核提意见」进行
                 </div>
                 <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', maxWidth: 520, lineHeight: 1.7 }}>
-                  审核期间所有预览图、PDF 与外发副本均自动加注审阅水印，避免未终审版本外流。「最终成稿」在审核满意归档前不预加载草稿图；确认无误并点击「审核满意 · 确认归档」后，系统将自动移除水印并重新导出无水印正式交付版锁定于此。
+                  审核期间所有预览图、PDF 与外发副本均自动加注审阅水印，避免未终审版本外流。「最终成稿」在审核满意归档前不预加载草稿图；确认无误并点击「审核满意 · 结单归档」后，系统将自动移除水印并重新导出无水印正式交付版锁定于此。
                 </div>
                 <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 6 }}>
                   <button
@@ -1969,10 +2126,10 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                     >
                       <CloudUpload size={14} />
                       {isWindowWorking
-                        ? '修改进行中...'
+                        ? '窗口修改中...'
                         : busyAction === 'deliver'
-                          ? '正在归档...'
-                          : '已满意 · 确认交付归档'}
+                          ? '正在结单归档...'
+                          : '已满意 · 立即结单归档'}
                     </button>
                   ) : null}
                 </div>
@@ -2050,7 +2207,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                             onClick={() => openLocal(f.absPath, 'onlyoffice', f.name)}
                           >
                             <ExternalLink size={11} />
-                            本地打开
+                            ONLYOFFICE 打开
                           </button>
                         ) : null}
                         <button

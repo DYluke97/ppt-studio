@@ -4,10 +4,10 @@ export function buildOpenApiSpec(): Record<string, unknown> {
   return {
     openapi: '3.1.0',
     info: {
-      title: 'PPT Studio Open-Source API',
-      version: '1.0.0',
+      title: 'Design Studio Open-Source API (PPT + Visual Design Dual Workbench)',
+      version: '2.0.0',
       description:
-        'Agent-First HTTP REST + SSE API for managing multi-stage commercial PPT projects, deck skeletons, templates, zero-token anti-AI quality gates, and pluggable Agent Runners.',
+        'Agent-First HTTP REST + SSE API for managing commercial PPT decks (projects/) and visual design deliverables (design_projects/), 6-site aesthetic UI toolkits, zero-token anti-AI quality gates, and pluggable Agent Runners.',
       license: { name: 'MIT' },
     },
     servers: [{ url: `http://${SERVER_HOST}:${SERVER_PORT}` }],
@@ -105,6 +105,18 @@ export function buildOpenApiSpec(): Record<string, unknown> {
         post: {
           summary: 'Match templates, design skins, and font recipes using natural language query',
           responses: { '200': { description: 'Ranked template matches and recommended combo' } },
+        },
+      },
+      '/api/toolkits': {
+        get: {
+          summary: 'List the 6 curated UI design sites (React Bits, Cult UI, Animate UI, Aceternity, Motion Primitives, Libraries.dev) and local production toolkits',
+          responses: { '200': { description: 'Toolkit catalog JSON' } },
+        },
+      },
+      '/api/toolkits/route': {
+        post: {
+          summary: '0-Token precision component router across all 6 UI design sites',
+          responses: { '200': { description: 'Ranked component recommendations with install commands' } },
         },
       },
     },

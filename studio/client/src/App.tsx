@@ -1,31 +1,38 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import type {
   OrderDetail,
   OrderSummary,
+  ProjectType,
   StockCatalogResponse,
+  StudioTab,
   TemplateCatalogItem,
   TemplateSelection,
+  ToolkitItem,
 } from '@shared/types';
 import {
   fetchOrderDetail,
   fetchOrders,
   fetchStockAssets,
   fetchTemplates,
+  fetchToolkits,
   subscribeStudioEvents,
   updateOrderApi,
 } from './api';
 import { AssetLibraryView } from './components/AssetLibraryView';
+import { DesignHubLanding } from './components/DesignHubLanding';
 import { LightboxModal, type LightboxItem } from './components/LightboxModal';
 import { NewProjectModal } from './components/NewProjectModal';
 import { OrcaSessionDock } from './components/OrcaSessionDock';
 import { ProjectSidebar } from './components/ProjectSidebar';
 import { ProjectWorkspace } from './components/ProjectWorkspace';
 import { TemplateLibraryView } from './components/TemplateLibraryView';
-import { TopBar, type StudioTab } from './components/TopBar';
+import { ToolkitLibraryView } from './components/ToolkitLibraryView';
+import { TopBar } from './components/TopBar';
 
 export const App: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<StudioTab>('workspace');
+  // 默认落到「双工作台总入口」，清晰分成 PPT 演示工作台 与 视觉设计工作台
+  const [activeTab, setActiveTab] = useState<StudioTab>('hub');
   const [activeCount, setActiveCount] = useState(0);
   const [maxRecommended, setMaxRecommended] = useState(3);
   const [orders, setOrders] = useState<OrderSummary[]>([]);
@@ -33,11 +40,13 @@ export const App: React.FC = () => {
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
   const [selectedDetail, setSelectedDetail] = useState<OrderDetail | null>(null);
   const [templates, setTemplates] = useState<TemplateCatalogItem[]>([]);
+  const [toolkits, setToolkits] = useState<ToolkitItem[]>([]);
   const [stockAssets, setStockAssets] = useState<StockCatalogResponse | null>(null);
   const [sseOnline, setSseOnline] = useState(false);
   const [jobLogs, setJobLogs] = useState<string[]>([]);
 
   const [modalInitialTpl, setModalInitialTpl] = useState<TemplateSelection | null>(null);
+  const [modalInitialToolkits, setModalInitialToolkits] = useState<string[]>([]);
   const [requestedTab, setRequestedTab] = useState<{ tab: number; seq: number } | null>(null);
   const [lightbox, setLightbox] = useState<{ items: LightboxItem[]; index: number } | null>(null);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
@@ -71,45 +80,66 @@ export const App: React.FC = () => {
     return () => clearTimeout(timer);
   }, [toast]);
 
-  const loadOrderList = useCallback(async (preferSlug?: string | null) => {
-    const res = await fetchOrders();
-    setActiveCount(res.activeCount);
-    setMaxRecommended(res.maxRecommended);
-    setOrders(res.orders);
-    setArchivedProjects(res.archivedProjects);
-    const allSlugs = [...res.orders, ...res.archivedProjects].map((o) => o.slug);
-    const nextSlug =
-      preferSlug && allSlugs.includes(preferSlug)
-        ? preferSlug
-        : selectedSlug && allSlugs.includes(selectedSlug)
-          ? selectedSlug
-          : res.orders[0]?.slug ?? null;
-    setSelectedSlug(nextSlug);
-    return nextSlug;
-  }, [selectedSlug]);
+  const currentWorkspaceType: ProjectType = activeTab === 'design' ? 'design' : 'ppt';
 
-  const loadSelectedDetail = useCallback(async (slug: string | null) => {
-    if (!slug) {
-      setSelectedDetail(null);
-      return;
-    }
-    try {
-      const detail = await fetchOrderDetail(slug);
-      setSelectedDetail(detail);
-    } catch (e) {
-      showToast('error', (e as Error).message);
-    }
-  }, [showToast]);
+  const pptOrders = useMemo(() => orders.filter((o) => o.projectType !== 'design'), [orders]);
+  const pptArchives = useMemo(
+    () => archivedProjects.filter((o) => o.projectType !== 'design'),
+    [archivedProjects],
+  );
+  const designOrders = useMemo(() => orders.filter((o) => o.projectType === 'design'), [orders]);
+  const designArchives = useMemo(
+    () => archivedProjects.filter((o) => o.projectType === 'design'),
+    [archivedProjects],
+  );
+
+  const loadOrderList = useCallback(
+    async (preferSlug?: string | null) => {
+      const res = await fetchOrders();
+      setActiveCount(res.activeCount);
+      setMaxRecommended(res.maxRecommended);
+      setOrders(res.orders);
+      setArchivedProjects(res.archivedProjects);
+      const allSlugs = [...res.orders, ...res.archivedProjects].map((o) => o.slug);
+      const nextSlug =
+        preferSlug && allSlugs.includes(preferSlug)
+          ? preferSlug
+          : selectedSlug && allSlugs.includes(selectedSlug)
+            ? selectedSlug
+            : null;
+      setSelectedSlug(nextSlug);
+      return nextSlug;
+    },
+    [selectedSlug],
+  );
+
+  const loadSelectedDetail = useCallback(
+    async (slug: string | null) => {
+      if (!slug) {
+        setSelectedDetail(null);
+        return;
+      }
+      try {
+        const detail = await fetchOrderDetail(slug);
+        setSelectedDetail(detail);
+      } catch (e) {
+        showToast('error', (e as Error).message);
+      }
+    },
+    [showToast],
+  );
 
   useEffect(() => {
     (async () => {
       try {
-        const [slug, tplList, stock] = await Promise.all([
+        const [slug, tplList, tkList, stock] = await Promise.all([
           loadOrderList(null),
           fetchTemplates(),
+          fetchToolkits().catch(() => []),
           fetchStockAssets().catch(() => null),
         ]);
         setTemplates(tplList);
+        setToolkits(tkList);
         setStockAssets(stock);
         await loadSelectedDetail(slug);
       } catch (e) {
@@ -136,7 +166,9 @@ export const App: React.FC = () => {
           setJobLogs((prev) => [...prev.slice(-160), ev.line]);
         } else if (ev.type === 'job:done') {
           setJobLogs((prev) => [...prev.slice(-160), `[DONE] ${ev.job.slug} (${ev.job.action})`]);
-          loadOrderList(ev.job.slug).then((s) => loadSelectedDetail(s)).catch(() => {});
+          loadOrderList(ev.job.slug)
+            .then((s) => loadSelectedDetail(s))
+            .catch(() => {});
         } else if (ev.type === 'job:error') {
           setJobLogs((prev) => [...prev.slice(-160), `[ERROR] ${ev.error}`]);
           showToast('error', ev.error);
@@ -160,7 +192,7 @@ export const App: React.FC = () => {
   }, [loadOrderList, loadSelectedDetail, selectedSlug]);
 
   useEffect(() => {
-    if (activeTab !== 'workspace' || orders.length === 0) return;
+    if ((activeTab !== 'ppt' && activeTab !== 'design') || orders.length === 0) return;
     const timer = setInterval(async () => {
       if (document.hidden) return;
       try {
@@ -180,9 +212,28 @@ export const App: React.FC = () => {
     return () => clearInterval(timer);
   }, [activeTab, orders.length, selectedSlug]);
 
+  const handleEnterWorkspace = (type: ProjectType, startNew = false) => {
+    setActiveTab(type);
+    const matchingActive = type === 'design' ? designOrders : pptOrders;
+    if (startNew || matchingActive.length === 0) {
+      setSelectedSlug(null);
+      setSelectedDetail(null);
+    } else if (!selectedDetail || selectedDetail.projectType !== type) {
+      setSelectedSlug(matchingActive[0].slug);
+    }
+  };
+
+  const handleChangeTab = (nextTab: StudioTab) => {
+    if (nextTab === 'ppt' || nextTab === 'design') {
+      handleEnterWorkspace(nextTab, false);
+      return;
+    }
+    setActiveTab(nextTab);
+  };
+
   const handleBindTemplate = async (sel: TemplateSelection) => {
     if (!selectedDetail || selectedDetail.source === 'archive') {
-      showToast('error', '请先在左侧选择或新建一个进行中项目');
+      showToast('error', '请先在工作台选择或新建一个进行中项目');
       return;
     }
     try {
@@ -191,22 +242,57 @@ export const App: React.FC = () => {
         styleLock: sel.name,
       });
       setSelectedDetail(updated);
-      setActiveTab('workspace');
+      setActiveTab(updated.projectType === 'design' ? 'design' : 'ppt');
       showToast('success', `已将模板「${sel.name}」应用到当前项目`);
     } catch (e) {
       showToast('error', (e as Error).message);
     }
   };
 
-  const openNewProjectCanvas = (tpl: TemplateSelection | null = null) => {
+  const handleToggleToolkitForOrder = async (toolkitId: string) => {
+    if (!selectedDetail || selectedDetail.source === 'archive') {
+      showToast('error', '请先在工作台选择或新建一个进行中项目');
+      return;
+    }
+    const existing = selectedDetail.selectedToolkits || [];
+    const nextList = existing.includes(toolkitId)
+      ? existing.filter((x) => x !== toolkitId)
+      : [...existing, toolkitId];
+    try {
+      const updated = await updateOrderApi(selectedDetail.slug, {
+        selectedToolkits: nextList,
+      });
+      setSelectedDetail(updated);
+      showToast(
+        'success',
+        nextList.includes(toolkitId)
+          ? `已将工具包挂载到「${updated.topic}」并同步交接单`
+          : `已从「${updated.topic}」移除该工具包`,
+      );
+    } catch (e) {
+      showToast('error', (e as Error).message);
+    }
+  };
+
+  const openNewProjectCanvas = (
+    targetType: ProjectType,
+    tpl: TemplateSelection | null = null,
+    initToolkits: string[] = [],
+  ) => {
     setModalInitialTpl(tpl);
+    setModalInitialToolkits(initToolkits);
     setSelectedSlug(null);
     setSelectedDetail(null);
-    setActiveTab('workspace');
+    setActiveTab(targetType);
   };
 
   const handleCreateWithTemplate = (sel: TemplateSelection) => {
-    openNewProjectCanvas(sel);
+    const targetType: ProjectType = activeTab === 'design' ? 'design' : 'ppt';
+    openNewProjectCanvas(targetType, sel, []);
+  };
+
+  const handleCreateWithToolkit = (toolkitId: string, projectType: ProjectType) => {
+    openNewProjectCanvas(projectType, null, [toolkitId]);
   };
 
   const handleCreateFromArchive = (archiveOrder: OrderDetail) => {
@@ -219,37 +305,60 @@ export const App: React.FC = () => {
       previewPath: archiveOrder.fullOverviewImage?.absPath || archiveOrder.fullPreviewImages[0]?.absPath,
       summary: `复用项目「${archiveOrder.topic}」的配色、字体系与版式设计`,
     };
-    handleCreateWithTemplate(sel);
+    openNewProjectCanvas(archiveOrder.projectType === 'design' ? 'design' : 'ppt', sel, archiveOrder.selectedToolkits || []);
   };
+
+  const isWorkspaceTab = activeTab === 'ppt' || activeTab === 'design';
+  const sidebarOrders = activeTab === 'design' ? designOrders : pptOrders;
+  const sidebarArchives = activeTab === 'design' ? designArchives : pptArchives;
+  const activeDetailInScope =
+    selectedDetail && selectedDetail.projectType === currentWorkspaceType ? selectedDetail : null;
 
   return (
     <div className="studio-shell">
       <TopBar
         activeTab={activeTab}
-        onChangeTab={setActiveTab}
+        onChangeTab={handleChangeTab}
         activeCount={activeCount}
         maxRecommended={maxRecommended}
+        pptActiveCount={pptOrders.length}
+        designActiveCount={designOrders.length}
+        toolkitCount={toolkits.length}
         sseOnline={sseOnline}
         dockOpen={dockOpen}
         onToggleDock={toggleDock}
-        onOpenNewProject={() => openNewProjectCanvas(null)}
+        onOpenNewProject={() =>
+          openNewProjectCanvas(activeTab === 'design' ? 'design' : 'ppt', null, [])
+        }
         onRefresh={handleRefreshAll}
       />
 
       <div className="studio-body">
-        {activeTab === 'workspace' ? (
+        {activeTab === 'hub' ? (
+          <DesignHubLanding
+            orders={orders}
+            archivedProjects={archivedProjects}
+            onEnterWorkspace={handleEnterWorkspace}
+            onSelectProject={(slug, type) => {
+              setSelectedSlug(slug);
+              setActiveTab(type);
+            }}
+          />
+        ) : isWorkspaceTab ? (
           <>
             <ProjectSidebar
-              orders={orders}
-              archivedProjects={archivedProjects}
-              selectedSlug={selectedSlug}
+              workspaceType={currentWorkspaceType}
+              orders={sidebarOrders}
+              archivedProjects={sidebarArchives}
+              selectedSlug={activeDetailInScope ? selectedSlug : null}
               onSelect={(slug) => setSelectedSlug(slug)}
-              onStartNewProject={() => openNewProjectCanvas(null)}
+              onStartNewProject={() => openNewProjectCanvas(currentWorkspaceType, null, [])}
             />
-            {selectedDetail ? (
+            {activeDetailInScope ? (
               <ProjectWorkspace
-                order={selectedDetail}
+                order={activeDetailInScope}
                 templates={templates}
+                toolkits={toolkits}
                 requestedTab={requestedTab}
                 onOrderUpdated={(next) => {
                   setSelectedDetail(next);
@@ -258,30 +367,43 @@ export const App: React.FC = () => {
                 onRefresh={handleRefreshAll}
                 onOpenLightbox={(items, startIndex) => setLightbox({ items, index: startIndex })}
                 onJumpToTemplates={() => setActiveTab('templates')}
+                onJumpToToolkits={() => setActiveTab('toolkits')}
                 onJumpToAssets={() => setActiveTab('assets')}
                 onCreateFromOrderStyle={handleCreateFromArchive}
                 onNotifyToast={showToast}
               />
             ) : (
               <NewProjectModal
+                key={`new_${currentWorkspaceType}`}
+                projectType={currentWorkspaceType}
                 mode="inline"
                 templates={templates}
+                toolkits={toolkits}
                 initialTemplate={modalInitialTpl}
+                initialToolkits={modalInitialToolkits}
                 activeCount={activeCount}
                 maxRecommended={maxRecommended}
                 onOpenLightbox={(items, startIndex) => setLightbox({ items, index: startIndex })}
-                onCreated={async (slug) => {
+                onJumpToToolkits={() => setActiveTab('toolkits')}
+                onCreated={async (slug, createdType) => {
                   setModalInitialTpl(null);
-                  setActiveTab('workspace');
+                  setModalInitialToolkits([]);
+                  setActiveTab(createdType);
                   const chosen = await loadOrderList(slug);
                   await loadSelectedDetail(chosen);
-                  showToast('success', `项目 ${slug} 创建成功`);
+                  showToast(
+                    'success',
+                    createdType === 'design'
+                      ? `视觉设计项目 ${slug} 创建成功（已直入样稿阶段）`
+                      : `PPT 项目 ${slug} 创建成功`,
+                  );
                 }}
               />
             )}
             {dockOpen ? (
               <OrcaSessionDock
-                order={selectedDetail}
+                workspaceType={currentWorkspaceType}
+                order={activeDetailInScope}
                 jobLogs={jobLogs}
                 onOrderUpdated={(next) => setSelectedDetail(next)}
                 onRefresh={handleRefreshAll}
@@ -292,6 +414,15 @@ export const App: React.FC = () => {
               />
             ) : null}
           </>
+        ) : activeTab === 'toolkits' ? (
+          <ToolkitLibraryView
+            toolkits={toolkits}
+            currentOrder={selectedDetail}
+            onToggleToolkitForOrder={handleToggleToolkitForOrder}
+            onCreateWithToolkit={handleCreateWithToolkit}
+            onOpenLightbox={(items, startIndex) => setLightbox({ items, index: startIndex })}
+            onNotifyToast={showToast}
+          />
         ) : activeTab === 'templates' ? (
           <TemplateLibraryView
             templates={templates}

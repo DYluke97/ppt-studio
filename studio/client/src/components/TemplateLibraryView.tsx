@@ -9,6 +9,9 @@ import type {
 } from '@shared/types';
 import { matchTemplatesApi, mediaUrl, openLocalFileApi } from '../api';
 import type { LightboxItem } from './LightboxModal';
+import { AnimatedBackground } from './ui/AnimatedBackground';
+import { TextureButton } from './ui/TextureButton';
+import { TextureCard } from './ui/TextureCard';
 
 interface TemplateLibraryViewProps {
   templates: TemplateCatalogItem[];
@@ -22,10 +25,10 @@ interface TemplateLibraryViewProps {
 const EXAMPLE_PROMPTS = [
   'B2B 咨询管理汇报，纯白海军蓝结论先行图表风格',
   'AI 产品技术分享与研发架构复盘，瑞士国际主义点阵白底蓝青',
+  '欧美建筑摄影品牌画册，博物馆留白与黑红斜切排印',
   '东方文化与教育主题宣纸杂志风，留白朱砂与衬线字',
-  '高端黑金商业合作提案与 A 轮融资路演 BP',
+  '原生 Morph 平滑切换暗黑极简圆盘发布会演说',
   '生物医药与大健康临床研究汇报，洁净清透绿蓝',
-  '政务国企年度总结，端庄红金与宋体标题',
 ];
 
 function toSelection(item: TemplateCatalogItem, nlQuery?: string): TemplateSelection {
@@ -97,9 +100,11 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
   const canBindCurrent = Boolean(currentOrder && currentOrder.source === 'order');
 
   return (
-    <div className="library-shell">
+    <div className="library-shell atelier-library-shell">
+      <div className="atelier-library-inner">
       {/* NL Matcher */}
-      <div className="nl-matcher-box">
+      <TextureCard variant="elevated" className="atelier-router-card">
+      <div className="nl-matcher-box" style={{ border: 'none', background: 'transparent', padding: 0, margin: 0, boxShadow: 'none' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
           <div>
             <div style={{ fontSize: 15, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8, letterSpacing: '-0.01em' }}>
@@ -135,15 +140,15 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
             }}
             placeholder="例如：帮我选一个适合世界500强医疗业务汇报、带中国地图且纯静态去AI味的模板..."
           />
-          <button
-            type="button"
-            className="btn btn-primary btn-lg"
+          <TextureButton
+            variant="ink"
+            size="lg"
             disabled={matching}
             onClick={() => runMatch()}
           >
             <Search size={14} />
-            {matching ? '检索中...' : '检索匹配方案'}
-          </button>
+            <span>{matching ? '检索中...' : '检索匹配方案'}</span>
+          </TextureButton>
         </div>
 
         <div className="nl-pills">
@@ -222,10 +227,12 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
           </div>
         ) : null}
       </div>
+      </TextureCard>
 
       {/* Category Filter */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
-        <div className="nav-tabs">
+      <div className="atelier-filter-bar" style={{ marginTop: 14, marginBottom: 14 }}>
+        <div className="atelier-seg-rail">
+          <AnimatedBackground activeId={category} className="atelier-seg-pill">
           {(
             [
               ['all', `全部 (${templates.length})`],
@@ -248,13 +255,15 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
           ).map(([id, label]) => (
             <button
               key={id}
+              data-id={id}
               type="button"
-              className={`nav-tab ${category === id ? 'active' : ''}`}
+              className={`atelier-seg-btn ${category === id ? 'is-active' : ''}`}
               onClick={() => setCategory(id)}
             >
               {label}
             </button>
           ))}
+          </AnimatedBackground>
         </div>
 
         {currentOrder ? (
@@ -422,6 +431,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
             </div>
           );
         })}
+      </div>
       </div>
     </div>
   );

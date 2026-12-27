@@ -129,7 +129,51 @@ def test_cli() -> None:
 
         del_res = _run_cli(["deliver", slug])
         assert del_res.get("ok") is True and del_res.get("stage") == "S7_DELIVERED"
-        print("  [PASS] CLI full lifecycle verified.")
+
+        # Also test Visual Design dual-workspace flow (stored under design_projects/, skips skeleton)
+        design_slug_hint = "tmp-e2e-design-smoke"
+        design_dir: Path | None = None
+        for old in (REPO_ROOT / "design_projects").glob(f"*{design_slug_hint}*"):
+            shutil.rmtree(old, ignore_errors=True)
+        try:
+            d_created = _run_cli(
+                [
+                    "new",
+                    "--type",
+                    "design",
+                    "--design-category",
+                    "海报主视觉",
+                    "--design-spec",
+                    "竖版 3:4 · 300DPI CMYK + 3mm出血",
+                    "--toolkits",
+                    "ui-react-bits,ui-cult-ui",
+                    "--client",
+                    "SmokeBrand",
+                    "--topic",
+                    "春季新品主视觉海报",
+                    "--slug",
+                    design_slug_hint,
+                    "--runner",
+                    "manual",
+                    "--json",
+                ]
+            )
+            assert d_created.get("ok") is True
+            d_slug = d_created["slug"]
+            design_dir = Path(d_created["orderDir"])
+            assert "design_projects" in str(design_dir)
+            assert d_created["order"]["stage"] == "S2_P1P2_SAMPLE"
+            assert d_created["order"]["project_type"] == "design"
+            d_del = _run_cli(["deliver", d_slug])
+            assert d_del.get("ok") is True and d_del.get("stage") == "S7_DELIVERED"
+        finally:
+            if design_dir and design_dir.exists():
+                shutil.rmtree(design_dir, ignore_errors=True)
+
+        # Test 6-site Toolkit Router CLI
+        tk_res = _run_cli(["toolkits", "--query", "液态金属 纹理卡片", "--target", "ppt", "--top", "4"])
+        assert tk_res.get("ok") is True and len(tk_res.get("hits", [])) >= 2
+        print("  [PASS] CLI full PPT + Visual Design + Toolkits lifecycles verified.")
     finally:
         if actual_dir and actual_dir.exists():
             shutil.rmtree(actual_dir, ignore_errors=True)
@@ -231,6 +275,23 @@ def test_http_api() -> None:
         match_data = json.loads(body)
         assert match_data["recommendedCombo"]["stylePreset"]["id"] == "style:swiss_precision"
 
+        # Authorized /api/toolkits & /api/toolkits/route
+        code, body = _http_req(f"{base}/api/toolkits", headers=auth_headers)
+        assert code == 200
+        toolkits = json.loads(body).get("toolkits", [])
+        ui_sites = [t for t in toolkits if t.get("category") == "ui_site"]
+        assert len(ui_sites) == 6, f"Expected 6 independent UI design sites, got {len(ui_sites)}"
+
+        code, body = _http_req(
+            f"{base}/api/toolkits/route",
+            method="POST",
+            headers=auth_headers,
+            body={"query": "液态金属", "target": "ppt"},
+        )
+        assert code == 200
+        route_data = json.loads(body)
+        assert len(route_data.get("hits", [])) >= 1
+
         # Built React SPA root
         code, html = _http_req(f"{base}/")
         assert code == 200 and 'id="root"' in html
@@ -253,6 +314,7 @@ def test_mcp_stdio() -> None:
         {"jsonrpc": "2.0", "method": "notifications/initialized"},
         {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
         {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "ppt_list_projects", "arguments": {"includeArchived": True}}},
+        {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "design_route_toolkits", "arguments": {"query": "液态金属", "target": "ppt", "top": 3}}},
     ]
     stdin_payload = "\n".join(json.dumps(r) for r in requests) + "\n"
 
@@ -275,18 +337,23 @@ def test_mcp_stdio() -> None:
     by_id = {r.get("id"): r for r in responses}
 
     init_res = by_id[1]["result"]
-    assert init_res["serverInfo"]["name"] == "ppt-studio-mcp"
+    assert init_res["serverInfo"]["name"] == "design-studio-mcp"
 
     tools = by_id[2]["result"]["tools"]
     tool_names = {t["name"] for t in tools}
-    assert len(tool_names) == 8, f"Expected 8 MCP tools, got {tool_names}"
-    assert "ppt_list_projects" in tool_names and "ppt_run_quality_gate" in tool_names
+    assert len(tool_names) == 9, f"Expected 9 MCP tools, got {tool_names}"
+    assert "ppt_list_projects" in tool_names and "design_route_toolkits" in tool_names
 
     call_res = by_id[3]["result"]
     assert call_res.get("isError") is False
     text_out = call_res["content"][0]["text"]
     assert "demo-nebula-product-launch" in text_out, f"MCP ppt_list_projects missing demo: {text_out}"
-    print("  [PASS] MCP Stdio JSON-RPC 2.0 protocol & 8 tools verified.")
+
+    tk_call = by_id[4]["result"]
+    assert tk_call.get("isError") is False
+    tk_out = tk_call["content"][0]["text"]
+    assert "metal" in tk_out.lower(), f"MCP design_route_toolkits missing metal hit: {tk_out}"
+    print("  [PASS] MCP Stdio JSON-RPC 2.0 protocol & 9 tools verified.")
 
 
 def test_oss_audit() -> None:

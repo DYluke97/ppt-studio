@@ -8,17 +8,23 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import {
+  isEffortAllowedForModel,
+  resolveEffortOnModelChange,
   STUDIO_EFFORT_OPTIONS,
   STUDIO_MODEL_OPTIONS,
   type OrderDetail,
+  type ProjectType,
 } from '@shared/types';
 import {
   activateOrcaWindowApi,
   launchOrderAgentApi,
   updateOrderApi,
 } from '../api';
+import { AnimatedNumber } from './ui/AnimatedNumber';
+import { BorderTrail } from './ui/BorderTrail';
 
 interface OrcaSessionDockProps {
+  workspaceType?: ProjectType;
   order: OrderDetail | null;
   jobLogs: string[];
   onOrderUpdated: (next: OrderDetail) => void;
@@ -35,14 +41,33 @@ interface ProgressStepInfo {
   state: 'done' | 'current' | 'pending';
 }
 
-function computeProgressMetrics(order: OrderDetail | null): {
+function computeProgressMetrics(
+  order: OrderDetail | null,
+  workspaceType: ProjectType = 'ppt',
+): {
   percent: number;
   currentStepIdx: number;
   headline: string;
   caption: string;
   steps: ProgressStepInfo[];
 } {
+  const isDesign = order ? order.projectType === 'design' : workspaceType === 'design';
   if (!order) {
+    if (isDesign) {
+      return {
+        percent: 0,
+        currentStepIdx: 0,
+        headline: '准备新建视觉设计',
+        caption: '填好需求、规格并勾选高审美工具包，免骨架直出样稿',
+        steps: [
+          { tabIdx: 0, code: '01', title: '需求与工具挂载', detail: '选品类规格与高审美工具包', state: 'current' },
+          { tabIdx: 1, code: '02', title: '素材核验入库', detail: '上传原图、Logo 与参考图', state: 'pending' },
+          { tabIdx: 3, code: '03', title: '直出多方案样稿', detail: '跳过骨架，直接产出视觉样稿', state: 'pending' },
+          { tabIdx: 4, code: '04', title: '审核反馈修订', detail: '按修改意见迭代与水印审核', state: 'pending' },
+          { tabIdx: 5, code: '05', title: '高清成稿归档', detail: '输出无水印成稿至 design_projects/', state: 'pending' },
+        ],
+      };
+    }
     return {
       percent: 0,
       currentStepIdx: 0,
@@ -82,8 +107,8 @@ function computeProgressMetrics(order: OrderDetail | null): {
     {
       tabIdx: 0,
       code: '01',
-      title: '需求与风格定调',
-      detail: order.templateSelection?.name || order.styleLock || '已建单',
+      title: isDesign ? '需求与工具挂载' : '需求与风格定调',
+      detail: order.designCategory || order.templateSelection?.name || order.styleLock || '已建单',
     },
     {
       tabIdx: 1,
@@ -91,37 +116,47 @@ function computeProgressMetrics(order: OrderDetail | null): {
       title: '素材核验入库',
       detail: assetCount > 0 ? `原稿 ${order.rawFiles.length} 份 · 素材 ${order.assetFiles.length} 项` : '暂未上传附件',
     },
-    {
-      tabIdx: 2,
-      code: '03',
-      title: '页面骨架确认',
-      detail: skelCount > 0
-        ? `已规划 ${skelCount} 页${order.selectedSamplePages.length ? ` · 选样 ${order.selectedSamplePages.length} 页` : ''}`
-        : isDelivered
-          ? '已完成大纲与结构确认'
-          : '待生成页面骨架',
-    },
+    ...(isDesign
+      ? []
+      : [
+          {
+            tabIdx: 2,
+            code: '03',
+            title: '页面骨架确认',
+            detail:
+              skelCount > 0
+                ? `已规划 ${skelCount} 页${order.selectedSamplePages.length ? ` · 选样 ${order.selectedSamplePages.length} 页` : ''}`
+                : isDelivered
+                  ? '已完成大纲与结构确认'
+                  : '待生成页面骨架',
+          },
+        ]),
     {
       tabIdx: 3,
-      code: '04',
-      title: '样稿制作确认',
-      detail: sampleCount > 0 ? `已出样稿预览 ${sampleCount} 页` : isDelivered ? '已完成风格定调' : '待生成样稿预览',
+      code: isDesign ? '03' : '04',
+      title: isDesign ? '直出视觉样稿确认' : '样稿制作确认',
+      detail:
+        sampleCount > 0
+          ? `已出样稿预览 ${sampleCount} ${isDesign ? '张' : '页'}`
+          : isDelivered
+            ? '已完成风格定调'
+            : '待生成样稿预览',
     },
     {
       tabIdx: 4,
-      code: '05',
+      code: isDesign ? '04' : '05',
       title: '审核反馈修订',
       detail: order.revisionRound > 0 ? `已完成 ${order.revisionRound} 轮修订` : isDelivered ? '已审核通过' : '待审核或直通交付',
     },
     {
       tabIdx: 5,
-      code: '06',
+      code: isDesign ? '05' : '06',
       title: '最终成稿交付',
       detail: isDelivered
-        ? `已交付归档${fullCount > 0 ? ` · ${fullCount} 页预览` : ''}`
-        : finalPptxExists
-          ? `已出成稿${fullCount > 0 ? ` · ${fullCount} 页预览` : ''}`
-          : '待全本合成输出',
+        ? `已交付归档${fullCount > 0 ? ` · ${fullCount} ${isDesign ? '张' : '页'}预览` : ''}`
+        : finalPptxExists || fullCount > 0
+          ? `已出成稿${fullCount > 0 ? ` · ${fullCount} ${isDesign ? '张' : '页'}预览` : ''}`
+          : '待高清成稿输出',
     },
   ];
 
@@ -156,6 +191,7 @@ function computeProgressMetrics(order: OrderDetail | null): {
 }
 
 export const OrcaSessionDock: React.FC<OrcaSessionDockProps> = ({
+  workspaceType = 'ppt',
   order,
   jobLogs,
   onOrderUpdated,
@@ -180,7 +216,7 @@ export const OrcaSessionDock: React.FC<OrcaSessionDockProps> = ({
   );
 
   const isDelivered = Boolean(order && (order.stage === 'S7_DELIVERED' || order.source === 'archive'));
-  const progress = computeProgressMetrics(order);
+  const progress = computeProgressMetrics(order, workspaceType);
 
   const radius = 23;
   const circumference = 2 * Math.PI * radius;
@@ -242,8 +278,10 @@ export const OrcaSessionDock: React.FC<OrcaSessionDockProps> = ({
     }
   };
 
+  const isDesignMode = order ? order.projectType === 'design' : workspaceType === 'design';
   const assetTotal = order ? order.rawFiles.length + order.assetFiles.length : 0;
   const skelPages = order ? order.skeleton?.slides.length || order.skeletonPageCount || 0 : 0;
+  const toolkitCount = order ? (order.selectedToolkits || []).length : 0;
   const samplePages = order ? order.samplePreviewImages.length : 0;
   const fullPages = order ? order.fullPreviewImages.length : 0;
 
@@ -287,7 +325,8 @@ export const OrcaSessionDock: React.FC<OrcaSessionDockProps> = ({
         </div>
 
         {/* 2. Visual Progress Ring Hero */}
-        <div className={`progress-hero ${isWorking ? 'working' : isDelivered ? 'done' : ''}`}>
+        <div className={`progress-hero atelier-progress-hero ${isWorking ? 'working' : isDelivered ? 'done' : ''}`}>
+          {isWorking ? <BorderTrail size={68} tone="amber" duration={4.2} /> : null}
           <div className="progress-ring-wrap">
             <svg className="progress-ring-svg" viewBox="0 0 56 56" aria-hidden="true">
               <circle className="progress-ring-track" cx="28" cy="28" r={radius} />
@@ -300,7 +339,9 @@ export const OrcaSessionDock: React.FC<OrcaSessionDockProps> = ({
                 strokeDashoffset={dashOffset}
               />
             </svg>
-            <div className="progress-ring-label">{progress.percent}%</div>
+            <div className="progress-ring-label">
+              <AnimatedNumber value={progress.percent} suffix="%" />
+            </div>
           </div>
           <div style={{ minWidth: 0, flex: 1 }}>
             <div
@@ -336,15 +377,27 @@ export const OrcaSessionDock: React.FC<OrcaSessionDockProps> = ({
               <span className="progress-metric-lbl">原始素材项</span>
             </div>
             <div className="progress-metric-tile">
-              <span className="progress-metric-val">{skelPages > 0 ? `${skelPages} 页` : '—'}</span>
-              <span className="progress-metric-lbl">页面骨架</span>
+              <span className="progress-metric-val">
+                {isDesignMode
+                  ? toolkitCount > 0
+                    ? `${toolkitCount} 项`
+                    : '—'
+                  : skelPages > 0
+                    ? `${skelPages} 页`
+                    : '—'}
+              </span>
+              <span className="progress-metric-lbl">{isDesignMode ? '已挂工具包' : '页面骨架'}</span>
             </div>
             <div className="progress-metric-tile">
-              <span className="progress-metric-val">{samplePages > 0 ? `${samplePages} 页` : '—'}</span>
+              <span className="progress-metric-val">
+                {samplePages > 0 ? `${samplePages} ${isDesignMode ? '张' : '页'}` : '—'}
+              </span>
               <span className="progress-metric-lbl">样稿预览图</span>
             </div>
             <div className="progress-metric-tile">
-              <span className="progress-metric-val">{fullPages > 0 ? `${fullPages} 页` : '—'}</span>
+              <span className="progress-metric-val">
+                {fullPages > 0 ? `${fullPages} ${isDesignMode ? '张' : '页'}` : '—'}
+              </span>
               <span className="progress-metric-lbl">成稿预览图</span>
             </div>
           </div>
@@ -363,7 +416,7 @@ export const OrcaSessionDock: React.FC<OrcaSessionDockProps> = ({
             padding: '2px 4px 4px',
           }}
         >
-          6 步制作流水线
+          {progress.steps.length} 步制作流水线
         </div>
         <div className="progress-timeline">
           {progress.steps.map((step, idx) => {
@@ -431,7 +484,11 @@ export const OrcaSessionDock: React.FC<OrcaSessionDockProps> = ({
                 className="field-select"
                 style={{ height: 28, fontSize: 11.5 }}
                 value={modelDraft}
-                onChange={(e) => setModelDraft(e.target.value)}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setModelDraft(next);
+                  setEffortDraft((prev) => resolveEffortOnModelChange(next, prev));
+                }}
                 disabled={switchingModel}
               >
                 {STUDIO_MODEL_OPTIONS.map((opt) => (
@@ -448,7 +505,11 @@ export const OrcaSessionDock: React.FC<OrcaSessionDockProps> = ({
                 disabled={switchingModel || !modelDraft}
               >
                 {STUDIO_EFFORT_OPTIONS.map((opt) => (
-                  <option key={opt.value || 'auto'} value={opt.value}>
+                  <option
+                    key={opt.value || 'auto'}
+                    value={opt.value}
+                    disabled={!isEffortAllowedForModel(modelDraft, opt.value)}
+                  >
                     {opt.label}
                   </option>
                 ))}

@@ -21,6 +21,8 @@ import {
 } from 'lucide-react';
 import {
   SLIDE_PAGE_TYPES,
+  isEffortAllowedForModel,
+  resolveEffortOnModelChange,
   STUDIO_EFFORT_OPTIONS,
   STUDIO_MODEL_OPTIONS,
   type DeckSkeleton,
@@ -509,7 +511,11 @@ export const SkeletonTabView: React.FC<SkeletonTabViewProps> = ({
                   className="field-select"
                   style={{ width: 210, height: 28, fontSize: 11.5 }}
                   value={runModel}
-                  onChange={(e) => setRunModel(e.target.value)}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setRunModel(next);
+                    setRunEffort((prev) => resolveEffortOnModelChange(next, prev));
+                  }}
                 >
                   {STUDIO_MODEL_OPTIONS.map((opt) => (
                     <option key={opt.value || 'auto'} value={opt.value}>
@@ -525,7 +531,11 @@ export const SkeletonTabView: React.FC<SkeletonTabViewProps> = ({
                   onChange={(e) => setRunEffort(e.target.value)}
                 >
                   {STUDIO_EFFORT_OPTIONS.map((opt) => (
-                    <option key={opt.value || 'auto'} value={opt.value}>
+                    <option
+                      key={opt.value || 'auto'}
+                      value={opt.value}
+                      disabled={!isEffortAllowedForModel(runModel, opt.value)}
+                    >
                       {opt.label}
                     </option>
                   ))}
@@ -899,7 +909,11 @@ export const SkeletonTabView: React.FC<SkeletonTabViewProps> = ({
                 className="field-select"
                 style={{ width: 195, height: 30, fontSize: 11.5 }}
                 value={runModel}
-                onChange={(e) => setRunModel(e.target.value)}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setRunModel(next);
+                  setRunEffort((prev) => resolveEffortOnModelChange(next, prev));
+                }}
                 title="制作样稿所用模型"
               >
                 {STUDIO_MODEL_OPTIONS.map((opt) => (
@@ -916,7 +930,11 @@ export const SkeletonTabView: React.FC<SkeletonTabViewProps> = ({
                 onChange={(e) => setRunEffort(e.target.value)}
               >
                 {STUDIO_EFFORT_OPTIONS.map((opt) => (
-                  <option key={opt.value || 'auto'} value={opt.value}>
+                  <option
+                    key={opt.value || 'auto'}
+                    value={opt.value}
+                    disabled={!isEffortAllowedForModel(runModel, opt.value)}
+                  >
                     {opt.label}
                   </option>
                 ))}
